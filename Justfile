@@ -150,6 +150,122 @@ demo-cordial-four-node-cluster-verify: demo-cordial-four-node-cluster-up
 demo-cordial-four-node-cluster-ordering:
     ./docker/scripts/verify-four-node-cluster-ordering.sh
 
+# Start the PoR smoke cluster with a new project and fresh volumes by default.
+# Set POR_COMPOSE_PROJECT to restart a specific project's preserved volumes.
+demo-por-four-node-up: demo-cordial-env
+    #!/usr/bin/env bash
+    set -euo pipefail
+    project="${POR_COMPOSE_PROJECT:-por-demo-$(date -u +%Y%m%d%H%M%S)-$RANDOM}"
+    echo "Starting PoR smoke project: $project"
+    CORDIAL_F1R3NODE_IMAGE="${POR_DEMO_IMAGE:-cordial-f1r3node:migrated}" COMPOSE_PROJECT_NAME="$project" \
+      docker compose --env-file {{docker_env}} -f {{docker_four_node_cluster}} \
+      -f docker/four-node-por-smoke-override.yml up -d
+
+nodes-up: demo-por-four-node-up
+
+# Stop the running PoR smoke cluster and retain its volumes.
+demo-por-four-node-down: demo-cordial-env
+    #!/usr/bin/env bash
+    set -euo pipefail
+    running_project="$(docker inspect por-smoke-boot 2>/dev/null | jq -r '.[0].Config.Labels["com.docker.compose.project"] // empty' || true)"
+    project="${POR_COMPOSE_PROJECT:-$running_project}"
+    if [ -z "$project" ]; then echo 'No PoR smoke project found'; exit 1; fi
+    echo "Stopping PoR smoke project: $project (volumes retained)"
+    COMPOSE_PROJECT_NAME="$project" docker compose --env-file {{docker_env}} \
+      -f {{docker_four_node_cluster}} -f docker/four-node-por-smoke-override.yml down
+
+nodes-down: demo-por-four-node-down
+
+# Run the finalized full-history tau check against the PoR smoke ports.
+# Start this near the beginning of a fresh four-node cluster run.
+demo-por-four-node-tau:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    echo 'Waiting for all four validators to expose finalized blocks (height >= 9)...'
+    deadline=$((SECONDS + 600))
+    while :; do
+      ready=true
+      for port in 61003 62003 63003 64003; do
+        if ! curl -fsS --max-time 5 "http://127.0.0.1:$port/api/last-finalized-block" >/dev/null 2>&1; then
+          ready=false
+          break
+        fi
+        height="$(curl -fsS --max-time 5 "http://127.0.0.1:$port/api/blocks/16" 2>/dev/null |
+          jq -r '[.[] | (.blockInfo // .) | .blockNumber] | max // 0' 2>/dev/null)" || ready=false
+        if [[ ! "$height" =~ ^[0-9]+$ ]] || ((height < 9)); then
+          ready=false
+          break
+        fi
+      done
+      if "$ready"; then break; fi
+      if ((SECONDS >= deadline)); then
+        echo 'ERROR: validators did not expose finalized blocks at height 9 within 600s' >&2
+        exit 1
+      fi
+      sleep 5
+    done
+    echo 'All four finalized-block APIs are ready.'
+    nodes="$(mktemp)"
+    trap 'rm -f "$nodes"' EXIT
+    printf '%s\n' \
+      'por-smoke-validator-1 http://127.0.0.1:61001 http://127.0.0.1:61003' \
+      'por-smoke-validator-2 http://127.0.0.1:62001 http://127.0.0.1:62003' \
+      'por-smoke-validator-3 http://127.0.0.1:63001 http://127.0.0.1:63003' \
+      'por-smoke-validator-4 http://127.0.0.1:64001 http://127.0.0.1:64003' > "$nodes"
+    CORDIAL_ORDER_NODES_FILE="$nodes" \
+    CORDIAL_ORDER_BONDS_FILE=docker/genesis/cordial-bonds.txt \
+    CORDIAL_ORDER_BINARY="${CORDIAL_ORDER_BINARY:-target/release/live_mirror_check}" \
+    CORDIAL_ORDER_NODE_TIMEOUT="${CORDIAL_ORDER_NODE_TIMEOUT:-600}" \
+    CORDIAL_TAU_MIN_NEW_HEIGHTS="${CORDIAL_TAU_MIN_NEW_HEIGHTS:-3}" \
+    CORDIAL_TAU_PROGRESS_TIMEOUT="${CORDIAL_TAU_PROGRESS_TIMEOUT:-600}" \
+      ./docker/scripts/verify-four-node-cluster-tau.sh
+
+tau-check: demo-por-four-node-tau
+
+# Check signed checkpoint ratings, PoR convergence, and observer recovery.
+# Prepare private demo rating keys from the effective Compose validator keys.
+# POR_RATING_KEYS_DIR can instead point to existing owner-readable key files.
+demo-por-four-node-shadow:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    umask 077
+    epoch_delay_waves="${POR_EPOCH_DELAY_WAVES:-2}"
+    root="${POR_SHADOW_DATA_ROOT:-$(mktemp -d /tmp/por-live.XXXXXX)}"
+    if [ -n "${POR_RATING_KEYS_DIR:-}" ]; then
+      keys="$POR_RATING_KEYS_DIR"
+    else
+      keys="$(mktemp -d /tmp/por-rating-keys.XXXXXX)"
+      trap 'rm -rf -- "$keys"' EXIT
+      compose_config="$(docker compose --env-file {{docker_env}} \
+        -f {{docker_four_node_cluster}} -f docker/four-node-por-smoke-override.yml \
+        config --format json)"
+      for i in 1 2 3 4; do
+        private_key="$(jq -er --arg service "cordial-validator-$i" \
+          '.services[$service].environment.CORDIAL_NODE_VALIDATOR_PRIVATE_KEY' \
+          <<<"$compose_config")"
+        if [[ ! "$private_key" =~ ^[[:xdigit:]]{64}$ ]]; then
+          echo "Invalid validator-$i private key in Compose configuration" >&2
+          exit 1
+        fi
+        printf '%s\n' "$private_key" > "$keys/validator-$i.key"
+      done
+      unset compose_config private_key
+    fi
+    echo "PoR evidence: $root/evidence"
+    python3 -u docker/scripts/verify-four-node-por-shadow.py \
+      --data-root "$root" \
+      --binary target/release/live_por_shadow \
+      --rating-keys-dir "$keys" \
+      --rating-exchange-dir "$root/exchange" \
+      --checkpoint-ratings --commit-complete-ratings \
+      --checkpoint-epoch-delay-waves "$epoch_delay_waves" \
+      --min-finalized-blocks 16 --min-por-round 1 \
+      --grpc-ports 61001 62001 63001 64001 \
+      --skip-node-restart --timeout-seconds 1200
+
+# Start before nodes-up when using a fresh checkpoint data root and epoch delay.
+por-check: demo-por-four-node-shadow
+
 demo-cordial-four-node-cluster-blocks:
     for port in 51403 52403 53403 54403; do echo "node http:${port}"; curl -s "http://127.0.0.1:${port}/api/blocks/10" | jq '[.[].blockInfo | {blockNumber,blockHash,sender,seqNum,deployCount,isFinalized}]'; done
 
