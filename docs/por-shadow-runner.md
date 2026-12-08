@@ -317,6 +317,35 @@ harness does not start or reset it.
 
 ### Parallel keyed PoR smoke
 
+For the short CLI demo, start `just por-check` before `just nodes-up` on a
+fresh cluster. The shortcut uses a two-wave checkpoint epoch delay by default;
+set `POR_EPOCH_DELAY_WAVES=N` to override it. The manual commands below use
+12 waves to leave a larger rating-exchange window.
+
+Build the two host-side checkers once, then use two terminals:
+
+```sh
+cargo build --release -j 1 -p cordial-f1r3node-adapter \
+  --bin live_mirror_check --bin live_por_shadow
+```
+
+```sh
+# Terminal A: start observers first; they wait for the validators.
+just por-check
+```
+
+```sh
+# Terminal B: start fresh validators, check tau, then stop the cluster.
+just nodes-up
+just tau-check
+just nodes-down
+```
+
+`tau-check` prints its evidence directory under `/tmp/cordial-tau-evidence.*`.
+`por-check` writes `initial.json` and `observer-restart.json` under the
+`/tmp/por-live.*/evidence` directory it prints. Keep the validators running
+until both checks have finished.
+
 The keyed harness uses a fresh Compose project and preserves an existing
 project's volumes. The override fixes container names and host ports, so stop
 any older cluster using those names or ports before starting this one. First
