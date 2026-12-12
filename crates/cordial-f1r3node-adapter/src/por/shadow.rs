@@ -52,6 +52,7 @@ use super::{
     transport::{file_exchange::FileRatingExchange, outbox::RatingOutbox},
 };
 
+const REPLAY_PROGRESS_LOG_INTERVAL: Duration = Duration::from_secs(30);
 const STATUS_FILE: &str = "shadow-status.json";
 
 struct PassthroughAdapter;
@@ -161,6 +162,62 @@ pub struct ShadowStatus {
     pub finalized_hashes: Vec<String>,
     pub mirrored_blocks: usize,
     pub source_height: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct StatusSummary {
+    active_por_round: u64,
+    weight_commitment: String,
+    weight_count: usize,
+    finalized_anchor: Option<String>,
+    finalized_count: usize,
+    mirrored_blocks: usize,
+    source_height: i64,
+}
+
+impl From<&ShadowStatus> for StatusSummary {
+    fn from(status: &ShadowStatus) -> Self {
+        Self {
+            active_por_round: status.active_por_round,
+            weight_commitment: status.weight_commitment.clone(),
+            weight_count: status.weights.len(),
+            finalized_anchor: status.finalized_anchor.clone(),
+            finalized_count: status.finalized_hashes.len(),
+            mirrored_blocks: status.mirrored_blocks,
+            source_height: status.source_height,
+        }
+    }
+}
+
+fn log_status_if_changed(status: &ShadowStatus, previous: &mut Option<StatusSummary>) {
+    let summary = StatusSummary::from(status);
+    if previous.as_ref() == Some(&summary) {
+        return;
+    }
+    tracing::info!(
+        active_por_round = summary.active_por_round,
+        weight_commitment = %summary.weight_commitment,
+        weight_count = summary.weight_count,
+        finalized_count = summary.finalized_count,
+        finalized_anchor = summary.finalized_anchor.as_deref().unwrap_or("none"),
+        mirrored_blocks = summary.mirrored_blocks,
+        source_height = summary.source_height,
+        "PoR shadow status"
+    );
+    *previous = Some(summary);
+}
+
+fn poll_has_replay_progress(scanned_height: Option<i64>, head: i64) -> bool {
+    scanned_height.is_none_or(|height| head > height)
+}
+
+fn replay_progress_due(
+    last_logged: std::time::Instant,
+    now: std::time::Instant,
+    scanned_height: i64,
+    head: i64,
+) -> bool {
+    scanned_height < head && now.duration_since(last_logged) >= REPLAY_PROGRESS_LOG_INTERVAL
 }
 
 impl ShadowStatus {
@@ -535,8 +592,10 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
         previous.validate_configured_rater(configured_rating_rater.as_deref())?;
     }
     let mut scanned_height: Option<i64> = None;
+    let mut last_replay_progress_log = std::time::Instant::now();
     let mut known_creators: HashMap<[u8; 32], NodeId> = HashMap::new();
     let mut client: Option<LiveGrpcBlockClient> = None;
+    let mut last_logged_summary = None;
     let mut last_logged_rating_wave: Option<u64> = None;
     let mut last_logged_exchange_progress: Option<RatingExchangeProgress> = None;
     let mut last_logged_candidate_checkpoint: Option<[u8; 32]> = None;
@@ -577,6 +636,7 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
                 "live source height regressed from {previous_head} to {head}"
             );
         }
+        let replay_progress = poll_has_replay_progress(scanned_height, head);
         // Revisit the last two heights to catch late forks at the chain tip.
         let mut start = scanned_height.map_or(0, |height| height.saturating_sub(2).max(0));
         let mut transport_failed = false;
@@ -623,7 +683,21 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
             }
             ingest_time += ingest_started.elapsed();
             scanned_height = Some(end);
-            tracing::info!(start, end, block_count, "PoR shadow replayed height batch");
+            tracing::debug!(start, end, block_count, "PoR shadow replayed height batch");
+            if replay_progress_due(
+                last_replay_progress_log,
+                std::time::Instant::now(),
+                end,
+                head,
+            ) {
+                tracing::info!(
+                    shard_id = %config.shard_id,
+                    scanned_height = end,
+                    head,
+                    "PoR shadow replay progress"
+                );
+                last_replay_progress_log = std::time::Instant::now();
+            }
             if end == head {
                 break;
             }
@@ -646,13 +720,15 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
             }
             Err(error) => return Err(error.into()),
         };
-        tracing::info!(
-            fetch_ms = fetch_time.as_millis() as u64,
-            ingest_ms = ingest_time.as_millis() as u64,
-            publish_ms = publish_started.elapsed().as_millis() as u64,
-            rss_mib = rss_mib(),
-            "PoR shadow phase timing"
-        );
+        if replay_progress {
+            tracing::info!(
+                fetch_ms = fetch_time.as_millis() as u64,
+                ingest_ms = ingest_time.as_millis() as u64,
+                publish_ms = publish_started.elapsed().as_millis() as u64,
+                rss_mib = rss_mib(),
+                "PoR shadow phase timing"
+            );
+        }
         last_logged_waiting_checkpoint = None;
         if runtime.has_unactivated_committed_round()? {
             let activation = runtime.retry_weight_activation()?;
@@ -991,7 +1067,7 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
             }
         }
         write_status(&path, &status)?;
-        println!("{}", serde_json::to_string(&status)?);
+        log_status_if_changed(&status, &mut last_logged_summary);
         tokio::time::sleep(config.poll_interval).await;
     }
 }
@@ -999,6 +1075,20 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
+
+    struct TestWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for TestWriter {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
 
     fn status(hashes: &[&str]) -> ShadowStatus {
         ShadowStatus {
@@ -1029,6 +1119,89 @@ mod tests {
         let mut drifted = status(&["a", "b"]);
         drifted.weights.insert("key".into(), 2);
         assert!(old.validate_recovered(&drifted).is_err());
+    }
+
+    #[test]
+    fn phase_timing_progress_detects_initial_and_advanced_heads_only() {
+        assert!(poll_has_replay_progress(None, 0));
+        assert!(poll_has_replay_progress(Some(10), 11));
+        assert!(!poll_has_replay_progress(Some(10), 10));
+    }
+
+    #[test]
+    fn replay_progress_interval_is_time_based() {
+        let start = std::time::Instant::now();
+        let before_interval = start + REPLAY_PROGRESS_LOG_INTERVAL - Duration::from_nanos(1);
+        let at_interval = start + REPLAY_PROGRESS_LOG_INTERVAL;
+        let after_reset = at_interval + Duration::from_secs(1);
+
+        assert!(!replay_progress_due(start, before_interval, 1, 2));
+        assert!(replay_progress_due(start, at_interval, 1, 2));
+        assert!(!replay_progress_due(start, at_interval, 2, 2));
+        assert!(!replay_progress_due(at_interval, after_reset, 1, 2));
+    }
+
+    #[test]
+    fn status_summary_logs_first_and_changed_status_but_suppresses_repeats() {
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let writer_output = Arc::clone(&output);
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || TestWriter(Arc::clone(&writer_output)))
+            .finish();
+
+        tracing::subscriber::with_default(subscriber, || {
+            let first = status(&["a", "b"]);
+            let mut last_logged = None;
+            log_status_if_changed(&first, &mut last_logged);
+            log_status_if_changed(&first, &mut last_logged);
+
+            let mut changed = first;
+            changed.source_height += 1;
+            log_status_if_changed(&changed, &mut last_logged);
+        });
+
+        let output = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+        assert_eq!(output.matches("PoR shadow status").count(), 2);
+        assert!(output.contains("source_height=10"));
+        assert!(output.contains("source_height=11"));
+    }
+
+    #[test]
+    fn status_summary_stays_bounded_for_long_finalized_history() {
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let writer_output = Arc::clone(&output);
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || TestWriter(Arc::clone(&writer_output)))
+            .finish();
+
+        let mut long_history = status(&[]);
+        long_history.finalized_hashes = (0..10_000).map(|index| format!("{index:064x}")).collect();
+        long_history.finalized_anchor = long_history.finalized_hashes.last().cloned();
+        long_history.mirrored_blocks = long_history.finalized_hashes.len();
+        let first_hash = long_history.finalized_hashes[0].clone();
+
+        tracing::subscriber::with_default(subscriber, || {
+            log_status_if_changed(&long_history, &mut None);
+        });
+
+        let output = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+        assert!(output.len() < 512, "summary was {} bytes", output.len());
+        assert!(!output.contains(&first_hash));
+        assert!(!output.contains("finalized_hashes"));
+        assert!(output.contains("active_por_round=0"));
+        assert!(output.contains("weight_commitment=abc"));
+        assert!(output.contains("weight_count=1"));
+        assert!(output.contains("finalized_count=10000"));
+        assert!(output.contains("finalized_anchor="));
+        assert!(
+            output.contains("000000000000000000000000000000000000000000000000000000000000270f")
+        );
+        assert!(output.contains("mirrored_blocks=10000"));
+        assert!(output.contains("source_height=10"));
     }
 
     #[test]
