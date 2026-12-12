@@ -208,7 +208,7 @@ fn log_status_if_changed(status: &ShadowStatus, previous: &mut Option<StatusSumm
 }
 
 fn poll_has_replay_progress(scanned_height: Option<i64>, head: i64) -> bool {
-    scanned_height.map_or(true, |height| head > height)
+    scanned_height.is_none_or(|height| head > height)
 }
 
 fn replay_progress_due(
