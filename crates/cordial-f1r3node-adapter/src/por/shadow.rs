@@ -52,6 +52,7 @@ use super::{
     transport::{file_exchange::FileRatingExchange, outbox::RatingOutbox},
 };
 
+const REPLAY_PROGRESS_LOG_INTERVAL: Duration = Duration::from_secs(30);
 const STATUS_FILE: &str = "shadow-status.json";
 
 struct PassthroughAdapter;
@@ -204,6 +205,19 @@ fn log_status_if_changed(status: &ShadowStatus, previous: &mut Option<StatusSumm
         "PoR shadow status"
     );
     *previous = Some(summary);
+}
+
+fn poll_has_replay_progress(scanned_height: Option<i64>, head: i64) -> bool {
+    scanned_height.map_or(true, |height| head > height)
+}
+
+fn replay_progress_due(
+    last_logged: std::time::Instant,
+    now: std::time::Instant,
+    scanned_height: i64,
+    head: i64,
+) -> bool {
+    scanned_height < head && now.duration_since(last_logged) >= REPLAY_PROGRESS_LOG_INTERVAL
 }
 
 impl ShadowStatus {
@@ -578,6 +592,7 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
         previous.validate_configured_rater(configured_rating_rater.as_deref())?;
     }
     let mut scanned_height: Option<i64> = None;
+    let mut last_replay_progress_log = std::time::Instant::now();
     let mut known_creators: HashMap<[u8; 32], NodeId> = HashMap::new();
     let mut client: Option<LiveGrpcBlockClient> = None;
     let mut last_logged_summary = None;
@@ -621,6 +636,7 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
                 "live source height regressed from {previous_head} to {head}"
             );
         }
+        let replay_progress = poll_has_replay_progress(scanned_height, head);
         // Revisit the last two heights to catch late forks at the chain tip.
         let mut start = scanned_height.map_or(0, |height| height.saturating_sub(2).max(0));
         let mut transport_failed = false;
@@ -668,6 +684,20 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
             ingest_time += ingest_started.elapsed();
             scanned_height = Some(end);
             tracing::debug!(start, end, block_count, "PoR shadow replayed height batch");
+            if replay_progress_due(
+                last_replay_progress_log,
+                std::time::Instant::now(),
+                end,
+                head,
+            ) {
+                tracing::info!(
+                    shard_id = %config.shard_id,
+                    scanned_height = end,
+                    head,
+                    "PoR shadow replay progress"
+                );
+                last_replay_progress_log = std::time::Instant::now();
+            }
             if end == head {
                 break;
             }
@@ -690,13 +720,15 @@ pub async fn run_shadow(config: ShadowConfig) -> Result<()> {
             }
             Err(error) => return Err(error.into()),
         };
-        tracing::info!(
-            fetch_ms = fetch_time.as_millis() as u64,
-            ingest_ms = ingest_time.as_millis() as u64,
-            publish_ms = publish_started.elapsed().as_millis() as u64,
-            rss_mib = rss_mib(),
-            "PoR shadow phase timing"
-        );
+        if replay_progress {
+            tracing::info!(
+                fetch_ms = fetch_time.as_millis() as u64,
+                ingest_ms = ingest_time.as_millis() as u64,
+                publish_ms = publish_started.elapsed().as_millis() as u64,
+                rss_mib = rss_mib(),
+                "PoR shadow phase timing"
+            );
+        }
         last_logged_waiting_checkpoint = None;
         if runtime.has_unactivated_committed_round()? {
             let activation = runtime.retry_weight_activation()?;
@@ -1087,6 +1119,26 @@ mod tests {
         let mut drifted = status(&["a", "b"]);
         drifted.weights.insert("key".into(), 2);
         assert!(old.validate_recovered(&drifted).is_err());
+    }
+
+    #[test]
+    fn phase_timing_progress_detects_initial_and_advanced_heads_only() {
+        assert!(poll_has_replay_progress(None, 0));
+        assert!(poll_has_replay_progress(Some(10), 11));
+        assert!(!poll_has_replay_progress(Some(10), 10));
+    }
+
+    #[test]
+    fn replay_progress_interval_is_time_based() {
+        let start = std::time::Instant::now();
+        let before_interval = start + REPLAY_PROGRESS_LOG_INTERVAL - Duration::from_nanos(1);
+        let at_interval = start + REPLAY_PROGRESS_LOG_INTERVAL;
+        let after_reset = at_interval + Duration::from_secs(1);
+
+        assert!(!replay_progress_due(start, before_interval, 1, 2));
+        assert!(replay_progress_due(start, at_interval, 1, 2));
+        assert!(!replay_progress_due(start, at_interval, 2, 2));
+        assert!(!replay_progress_due(at_interval, after_reset, 1, 2));
     }
 
     #[test]
