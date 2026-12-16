@@ -297,6 +297,185 @@ fn finality_and_tau_converge_after_out_of_order_wave_delivery() {
 }
 
 #[test]
+fn completed_prefix_selection_survives_delayed_depth_one_delivery_and_converges() {
+    use cordial_miners_core::consensus::PredecessorSelectionMode;
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
+    use cordial_miners_core::consensus::round::{depth, latest_cordial_round};
+
+    let mut bonds = HashMap::new();
+    for validator in 1..=4 {
+        bonds.insert(node(validator), 100);
+    }
+
+    let network_nodes = (30..=33)
+        .map(|id| SimNode::new(node(id), bonds.clone(), simulation_validation_config()))
+        .collect();
+    let mut network = SimNetwork::new(network_nodes);
+
+    let wavelength = 3;
+    let n = 4;
+    let f = 1;
+    let leader = create_block(1, 1, HashSet::new());
+    let r1_v1 = create_block(1, 2, HashSet::from([leader.identity.clone()]));
+    let r1_v2 = create_block(2, 3, HashSet::from([leader.identity.clone()]));
+    let r1_v3 = create_block(3, 4, HashSet::from([leader.identity.clone()]));
+    let r1_v4 = create_block(4, 5, HashSet::from([leader.identity.clone()]));
+
+    let early_r2_v4 = create_block(
+        4,
+        6,
+        HashSet::from([
+            r1_v2.identity.clone(),
+            r1_v3.identity.clone(),
+            r1_v4.identity.clone(),
+        ]),
+    );
+    let all_round1_predecessors = HashSet::from([
+        r1_v1.identity.clone(),
+        r1_v2.identity.clone(),
+        r1_v3.identity.clone(),
+        r1_v4.identity.clone(),
+    ]);
+    let r2_v1 = create_block(1, 7, all_round1_predecessors.clone());
+    let r2_v2 = create_block(2, 8, all_round1_predecessors.clone());
+    let r2_v3 = create_block(3, 9, all_round1_predecessors);
+
+    let early_recipient = node(30);
+    for block in [&leader, &r1_v2, &r1_v3, &r1_v4, &early_r2_v4] {
+        network.queue_delivery(early_recipient.clone(), block.clone());
+    }
+    while network.deliver_next_to(&early_recipient).is_some() {}
+
+    let early_node = network
+        .node(&early_recipient)
+        .expect("early recipient should exist");
+    assert_eq!(depth(&early_node.blocklace, &early_r2_v4.identity), Some(2));
+    assert_eq!(latest_cordial_round(&early_node.blocklace, n, f), Some(1));
+
+    let expected_before_delay = HashSet::from([
+        r1_v2.identity.clone(),
+        r1_v3.identity.clone(),
+        r1_v4.identity.clone(),
+    ]);
+    let selected_before_delay = select_predecessors_through_depth_with_mode(
+        &early_node.blocklace,
+        &bonds,
+        1,
+        PredecessorSelectionMode::Compatibility,
+    )
+    .expect("completed depth-1 prefix should be selectable");
+    assert_eq!(selected_before_delay, expected_before_delay);
+    assert!(!selected_before_delay.contains(&early_r2_v4.identity));
+
+    network.queue_delivery(early_recipient.clone(), r1_v1.clone());
+    assert_eq!(
+        network.deliver_next_to(&early_recipient),
+        Some(DeliveryOutcome::Inserted)
+    );
+
+    let early_node = network
+        .node(&early_recipient)
+        .expect("early recipient should still exist");
+    assert_eq!(latest_cordial_round(&early_node.blocklace, n, f), Some(1));
+    let expected_after_delay = HashSet::from([
+        r1_v1.identity.clone(),
+        r1_v2.identity.clone(),
+        r1_v3.identity.clone(),
+        r1_v4.identity.clone(),
+    ]);
+    let selected_after_delay = select_predecessors_through_depth_with_mode(
+        &early_node.blocklace,
+        &bonds,
+        1,
+        PredecessorSelectionMode::Compatibility,
+    )
+    .expect("completed depth-1 prefix should remain selectable after catch-up");
+    assert_eq!(selected_after_delay, expected_after_delay);
+    assert!(!selected_after_delay.contains(&early_r2_v4.identity));
+
+    for block in [&r2_v3, &r2_v1, &r2_v2] {
+        network.queue_delivery(early_recipient.clone(), block.clone());
+    }
+    while network.deliver_next_to(&early_recipient).is_some() {}
+
+    for (recipient, order) in [
+        (
+            node(31),
+            [
+                &r2_v3,
+                &r1_v2,
+                &r2_v1,
+                &leader,
+                &r1_v4,
+                &r2_v2,
+                &early_r2_v4,
+                &r1_v1,
+                &r1_v3,
+            ],
+        ),
+        (
+            node(32),
+            [
+                &r1_v4,
+                &r2_v1,
+                &r2_v3,
+                &r1_v1,
+                &leader,
+                &early_r2_v4,
+                &r2_v2,
+                &r1_v3,
+                &r1_v2,
+            ],
+        ),
+        (
+            node(33),
+            [
+                &leader,
+                &r1_v1,
+                &r2_v2,
+                &r1_v3,
+                &early_r2_v4,
+                &r2_v3,
+                &r1_v4,
+                &r2_v1,
+                &r1_v2,
+            ],
+        ),
+    ] {
+        for block in order {
+            network.queue_delivery(recipient.clone(), block.clone());
+        }
+        while network.deliver_next_to(&recipient).is_some() {}
+    }
+    network.retry_all_buffers();
+
+    let node_a = network.node(&early_recipient).expect("node A should exist");
+    let final_a = node_a.latest_final_leader(wavelength, n, f, leader_node1);
+    assert_eq!(final_a, Some(leader.identity.clone()));
+    let tau_a = node_a
+        .ordered_output(wavelength, n, f, leader_node1)
+        .expect("node A should produce ordered output");
+    assert!(!tau_a.is_empty());
+    assert_eq!(node_a.pending_len(), 0);
+
+    for recipient in [node(31), node(32), node(33)] {
+        let sim_node = network
+            .node(&recipient)
+            .expect("simulated validator should exist");
+        assert_eq!(
+            sim_node.latest_final_leader(wavelength, n, f, leader_node1),
+            Some(leader.identity.clone())
+        );
+        let tau = sim_node
+            .ordered_output(wavelength, n, f, leader_node1)
+            .expect("simulated validator should produce ordered output");
+        assert!(!tau.is_empty());
+        assert_eq!(tau, tau_a);
+        assert_eq!(sim_node.pending_len(), 0);
+    }
+}
+
+#[test]
 fn equivocating_leader_attempt_is_rejected_and_honest_wave_still_converges() {
     // Standard 4-validator setting with n = 4, f = 1 so a single honest wave
     // can still finalize its leader after one adversarial attempt.

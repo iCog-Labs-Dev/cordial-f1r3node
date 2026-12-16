@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use cordial_miners_core::Block;
 use cordial_miners_core::blocklace::Blocklace;
 use cordial_miners_core::consensus::{
-    CordialEvidencePool, EquivocationEvidence, EvidencePool, select_predecessors,
+    CordialEvidencePool, EquivocationEvidence, EvidencePool, PredecessorSelectionMode,
+    ProposalError as CoreProposalError, latest_cordial_round, select_predecessors,
 };
 use cordial_miners_core::crypto::{CryptoVerifier, block_hash};
 use cordial_miners_core::execution::{
@@ -16,9 +17,10 @@ use cordial_miners_core::types::{BlockContent, BlockIdentity, NodeId};
 
 use cordial_f1r3node_adapter::crypto_bridge::{F1r3flyCryptoAdapter, SigAlgorithm};
 use cordial_f1r3node_adapter::proposer::{
-    BlockBroadcaster, CordialProposer, DisseminationTipSelector, EvidencePoolSource,
-    ExecutionEngine, ProposeError, RecordingBroadcaster, RuntimeExecutionEngine,
-    Secp256k1BlockSigner, TipSelector,
+    BlockBroadcaster, BlockSigner, CompletedRoundProposeError, CordialProposer,
+    DisseminationTipSelector, EvidencePoolSource, ExecutionEngine, ProposeError,
+    RecordingBroadcaster, RoundCompletionConfig, RuntimeExecutionEngine, Secp256k1BlockSigner,
+    TipSelector,
 };
 use cordial_f1r3node_adapter::slashing::SlashDeployFormatter;
 use models::casper::{
@@ -158,6 +160,42 @@ fn insert(blocklace: &mut Blocklace, block: Block) {
         .expect("fixture insert");
 }
 
+fn four_validator_prefix_view() -> (Blocklace, HashMap<NodeId, u64>, Vec<Block>, Block) {
+    let mut blocklace = Blocklace::new();
+    let genesis: Vec<_> = (1u8..=4)
+        .map(|id| make_block(node(id), simple_payload(0, id), HashSet::new()))
+        .collect();
+    for block in &genesis {
+        insert(&mut blocklace, block.clone());
+    }
+
+    let round_one: Vec<_> = (1u8..=4)
+        .map(|id| {
+            make_block(
+                node(id),
+                simple_payload(1, id + 10),
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    for block in &round_one {
+        insert(&mut blocklace, block.clone());
+    }
+
+    let a2 = make_block(
+        node(1),
+        simple_payload(2, 30),
+        round_one
+            .iter()
+            .map(|block| block.identity.clone())
+            .collect(),
+    );
+    insert(&mut blocklace, a2.clone());
+
+    let bond_map = (1u8..=4).map(|id| (node(id), 100)).collect();
+    (blocklace, bond_map, round_one, a2)
+}
+
 fn make_deploy(sig_byte: u8) -> SignedDeploy {
     SignedDeploy {
         deploy: Deploy {
@@ -270,6 +308,19 @@ impl TipSelector for RecordingTipSelector {
 }
 
 #[derive(Clone, Copy)]
+struct UnexpectedSigner;
+
+impl BlockSigner for UnexpectedSigner {
+    fn sign_block(
+        &self,
+        _content: &BlockContent,
+        _creator: &NodeId,
+    ) -> Result<BlockIdentity, String> {
+        panic!("signing must not run when there is no completed round")
+    }
+}
+
+#[derive(Clone, Copy)]
 struct FailingBroadcaster;
 
 impl BlockBroadcaster for FailingBroadcaster {
@@ -312,6 +363,249 @@ fn proposer_selects_live_tips_from_blocklace() {
         .collect();
     assert_eq!(block.content.predecessors, expected_tips);
     assert_eq!(expected_tips.len(), 3, "one tip per honest validator");
+}
+
+#[test]
+fn proposer_selects_completed_prefix_in_both_modes_and_ignores_early_next_round_block() {
+    use cordial_miners_core::consensus::round::depth;
+
+    let (blocklace, bond_map, round_one, a2) = four_validator_prefix_view();
+    let config = RoundCompletionConfig { n: 4, f: 1 };
+    assert_eq!(
+        latest_cordial_round(&blocklace, config.n, config.f),
+        Some(1)
+    );
+    assert_eq!(depth(&blocklace, &a2.identity), Some(2));
+
+    let expected: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.consensus_identity())
+        .collect();
+    for mode in [
+        PredecessorSelectionMode::Compatibility,
+        PredecessorSelectionMode::Strict,
+    ] {
+        let sk = test_signing_key(13);
+        let mut proposer = build_proposer(
+            node(9),
+            bond_map.clone(),
+            MockRuntime::permissive(),
+            Secp256k1BlockSigner::new(sk),
+            RecordingBroadcaster::new(),
+            false,
+        );
+        let proposed = proposer
+            .propose_at_completed_round_at_time(
+                &blocklace,
+                &DeployPool::new(DeployPoolConfig::default()),
+                2_000,
+                config,
+                mode,
+            )
+            .expect("completed-prefix proposal should succeed");
+        assert_eq!(proposed.content.predecessors, expected);
+        assert!(
+            !proposed
+                .content
+                .predecessors
+                .contains(&a2.identity.consensus_identity())
+        );
+    }
+}
+
+#[test]
+fn existing_proposer_method_keeps_whole_view_tip_selection() {
+    let (blocklace, bond_map, round_one, a2) = four_validator_prefix_view();
+    let sk = test_signing_key(14);
+    let mut proposer = build_proposer(
+        node(9),
+        bond_map.clone(),
+        MockRuntime::permissive(),
+        Secp256k1BlockSigner::new(sk),
+        RecordingBroadcaster::new(),
+        false,
+    );
+
+    let proposed = proposer
+        .propose_at_time(
+            &blocklace,
+            &DeployPool::new(DeployPoolConfig::default()),
+            2_000,
+        )
+        .expect("existing whole-view path should remain available");
+
+    let expected: HashSet<_> = select_predecessors(&blocklace, &bond_map)
+        .into_iter()
+        .map(|identity| identity.consensus_identity())
+        .collect();
+    assert_eq!(proposed.content.predecessors, expected);
+    assert!(
+        proposed
+            .content
+            .predecessors
+            .contains(&a2.identity.consensus_identity())
+    );
+    assert!(
+        !proposed
+            .content
+            .predecessors
+            .contains(&round_one[0].identity.consensus_identity())
+    );
+}
+
+#[test]
+fn completed_round_proposal_reports_no_round_before_execution_or_broadcast() {
+    let mut blocklace = Blocklace::new();
+    insert(
+        &mut blocklace,
+        make_block(node(1), simple_payload(0, 1), HashSet::new()),
+    );
+    let captured = Arc::new(Mutex::new(None));
+    let recorder = RecordingBroadcaster::new();
+    let broadcast_blocks = Arc::clone(&recorder.blocks);
+    let sk = test_signing_key(15);
+    let mut proposer = CordialProposer::new(
+        DisseminationTipSelector,
+        CapturingExecution {
+            captured: Arc::clone(&captured),
+        },
+        UnexpectedSigner,
+        recorder,
+        NodeId(test_public_key(&sk)),
+        bonds(&[(1, 100), (2, 100), (3, 100), (4, 100)]),
+        DeployPoolConfig::default(),
+    )
+    .with_close_block(false);
+
+    let result = proposer.propose_at_completed_round_at_time(
+        &blocklace,
+        &DeployPool::new(DeployPoolConfig::default()),
+        2_000,
+        RoundCompletionConfig { n: 4, f: 1 },
+        PredecessorSelectionMode::Strict,
+    );
+
+    assert!(matches!(
+        result,
+        Err(CompletedRoundProposeError::NoCompletedRound)
+    ));
+    assert!(captured.lock().expect("capture lock").is_none());
+    assert!(broadcast_blocks.lock().expect("broadcast lock").is_empty());
+}
+
+#[test]
+fn completed_round_proposal_keeps_empty_genesis_bootstrap() {
+    let captured = Arc::new(Mutex::new(None));
+    let recorder = RecordingBroadcaster::new();
+    let broadcast_blocks = Arc::clone(&recorder.blocks);
+    let sk = test_signing_key(16);
+    let mut proposer = CordialProposer::new(
+        DisseminationTipSelector,
+        CapturingExecution {
+            captured: Arc::clone(&captured),
+        },
+        Secp256k1BlockSigner::new(sk.clone()),
+        recorder,
+        NodeId(test_public_key(&sk)),
+        bonds(&[(1, 100)]),
+        DeployPoolConfig::default(),
+    )
+    .with_close_block(false);
+
+    let proposed = proposer
+        .propose_at_completed_round_at_time(
+            &Blocklace::new(),
+            &DeployPool::new(DeployPoolConfig::default()),
+            2_000,
+            RoundCompletionConfig { n: 4, f: 1 },
+            PredecessorSelectionMode::Strict,
+        )
+        .expect("genesis bootstrap should not require a completed round");
+
+    let payload = CordialBlockPayload::from_bytes(&proposed.content.payload).expect("payload");
+    assert!(proposed.content.predecessors.is_empty());
+    assert_eq!(payload.state.block_number, 0);
+    assert!(captured.lock().expect("capture lock").is_some());
+    assert_eq!(broadcast_blocks.lock().expect("broadcast lock").len(), 1);
+}
+
+#[test]
+fn completed_round_proposal_propagates_strict_equivocation_error() {
+    let equivocation_a = make_block(node(1), simple_payload(0, 1), HashSet::new());
+    let equivocation_b = make_block(node(1), simple_payload(0, 2), HashSet::new());
+    let honest = make_block(node(2), simple_payload(0, 3), HashSet::new());
+    let mut blocklace = Blocklace::new();
+    insert(&mut blocklace, equivocation_a.clone());
+    insert(&mut blocklace, equivocation_b.clone());
+    insert(&mut blocklace, honest);
+    let config = RoundCompletionConfig { n: 2, f: 0 };
+    assert_eq!(
+        latest_cordial_round(&blocklace, config.n, config.f),
+        Some(0)
+    );
+
+    let captured = Arc::new(Mutex::new(None));
+    let recorder = RecordingBroadcaster::new();
+    let broadcast_blocks = Arc::clone(&recorder.blocks);
+    let sk = test_signing_key(17);
+    let mut strict_proposer = CordialProposer::new(
+        DisseminationTipSelector,
+        CapturingExecution {
+            captured: Arc::clone(&captured),
+        },
+        Secp256k1BlockSigner::new(sk.clone()),
+        recorder,
+        NodeId(test_public_key(&sk)),
+        bonds(&[(1, 100), (2, 100)]),
+        DeployPoolConfig::default(),
+    )
+    .with_close_block(false);
+
+    let strict_result = strict_proposer.propose_at_completed_round_at_time(
+        &blocklace,
+        &DeployPool::new(DeployPoolConfig::default()),
+        2_000,
+        config,
+        PredecessorSelectionMode::Strict,
+    );
+    match strict_result {
+        Err(CompletedRoundProposeError::PredecessorSelection(
+            CoreProposalError::InsufficientEquivocationAcknowledgement { missing },
+        )) => {
+            assert_eq!(
+                missing.into_iter().collect::<HashSet<_>>(),
+                HashSet::from([
+                    equivocation_a.identity.clone(),
+                    equivocation_b.identity.clone(),
+                ])
+            );
+        }
+        other => panic!("expected strict equivocation selection error, got {other:?}"),
+    }
+    assert!(captured.lock().expect("capture lock").is_none());
+    assert!(broadcast_blocks.lock().expect("broadcast lock").is_empty());
+
+    let sk = test_signing_key(18);
+    let mut compatibility_proposer = build_proposer(
+        node(9),
+        bonds(&[(1, 100), (2, 100)]),
+        MockRuntime::permissive(),
+        Secp256k1BlockSigner::new(sk),
+        RecordingBroadcaster::new(),
+        false,
+    );
+    let compatible = compatibility_proposer
+        .propose_at_completed_round_at_time(
+            &blocklace,
+            &DeployPool::new(DeployPoolConfig::default()),
+            2_000,
+            config,
+            PredecessorSelectionMode::Compatibility,
+        )
+        .expect("compatibility mode should include uncovered prefix branches");
+    let compatible_predecessors: HashSet<_> = compatible.content.predecessors;
+    assert!(compatible_predecessors.contains(&equivocation_a.identity.consensus_identity()));
+    assert!(compatible_predecessors.contains(&equivocation_b.identity.consensus_identity()));
 }
 
 #[test]

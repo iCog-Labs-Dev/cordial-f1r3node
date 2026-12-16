@@ -46,15 +46,21 @@ Inbound vs outbound:
 
 ## Sequential pipeline (steps a–e)
 
-### (a) Tip selection — `TipSelector`
+### (a) Tip selection - whole-view and completed-round paths
 
-**Default**: [`DisseminationTipSelector`](../../crates/cordial-f1r3node-adapter/src/proposer.rs) delegates to [`select_predecessors`](../../crates/cordial-miners-core/src/consensus/dissemination.rs).
+**Existing path**: `CordialProposer::propose` and `propose_at_time` continue to use the public `TipSelector` interface. The default [`DisseminationTipSelector`](../../crates/cordial-f1r3node-adapter/src/proposer.rs) delegates to whole-view [`select_predecessors`](../../crates/cordial-miners-core/src/consensus/dissemination.rs). These APIs retain their existing behavior for observers, compatibility consumers, and custom selectors.
 
-Returns the set of **live honest validator tips** (excludes equivocators). This satisfies the Cordial Miners dissemination rule: a new block points at all visible honest tips.
+Whole-view selection returns the visible live honest validator tips; Compatibility mode can also include maximal equivocator branches not yet covered by those tips. On a nonempty blocklace where no tips are available, the existing path aborts with `ProposeError::NoTips`.
 
-**Genesis**: On an empty blocklace, tip selection returns an empty predecessor set and the proposer builds block number `0` with `pre_state_hash = []`.
+**Opt-in completed-round path**: `propose_at_completed_round` and its deterministic-time variant require an explicit `RoundCompletionConfig { n, f }` and a `PredecessorSelectionMode`. The caller must provide authoritative consensus values: `n` is the validator population and `f` is the maximum Byzantine-validator count. The proposer never infers them from bonds or `fault_tolerance_threshold`.
 
-**Failure**: If the blocklace is non-empty but no honest tips exist (`ProposeError::NoTips`), proposal aborts.
+The proposer calls `latest_cordial_round(blocklace, n, f)` and selects maximal predecessor tips within that completed depth's prefix B(d), using `select_predecessors_through_depth_with_mode`. Maximality is recalculated inside B(d). A later block can therefore not hide its ancestor's prefix-tip status. This differs from the existing whole-view selector, which calculates tips against every block currently visible.
+
+**Modes**: Compatibility mode preserves branch coverage for equivocations known in B(d), using only eligible maximal prefix tips. Strict mode does not add equivocator branches directly and returns its core selection error if honest prefix tips do not acknowledge all prefix-known branches. The proposer propagates that error and does not fall back to whole-view selection.
+
+**Genesis and readiness**: On an empty blocklace, the completed-round path preserves genesis bootstrap: it proposes with no predecessors at block number `0` and `pre_state_hash = []`, without requiring a completed depth. For a nonempty blocklace with no completed round, it returns `CompletedRoundProposeError::NoCompletedRound` before execution, signing, or broadcasting. Callers can retry after the local view advances.
+
+**Production configuration**: This repository does not currently wire an authoritative integer `n` and `f` from a production host into `CordialProposer`. Host integration must supply those values from its authoritative consensus configuration before using the completed-round path.
 
 ### (b) Mempool — `DeployPool`
 
