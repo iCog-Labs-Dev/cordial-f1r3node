@@ -508,6 +508,436 @@ fn deterministic_predecessor_selection() {
 // ADDITIONAL TESTS (robustness and edge cases)
 // ============================================================================
 
+#[test]
+fn prefix_predecessors_select_exact_completed_round_tips() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
+    use cordial_miners_core::consensus::round::{depth, latest_cordial_round};
+
+    let mut blocklace = Blocklace::new();
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    for block in &genesis {
+        insert(&mut blocklace, block);
+    }
+
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    for block in &round_one {
+        insert(&mut blocklace, block);
+    }
+
+    let a2 = create_mock_block(
+        1,
+        20,
+        round_one
+            .iter()
+            .map(|block| block.identity.clone())
+            .collect(),
+    );
+    insert(&mut blocklace, &a2);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    let d = latest_cordial_round(&blocklace, 4, 1).expect("round 1 is completed");
+    assert_eq!(d, 1);
+
+    let selected = select_predecessors_through_depth_with_mode(
+        &blocklace,
+        &bonds,
+        d,
+        PredecessorSelectionMode::Compatibility,
+    )
+    .expect("prefix selection succeeds");
+    let expected: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    assert_eq!(selected, expected, "A2 must not replace A1 in B(1)");
+
+    for predecessor in &selected {
+        assert!(depth(&blocklace, predecessor).unwrap() <= d);
+    }
+    for left in &selected {
+        for right in &selected {
+            if left != right {
+                assert!(
+                    !blocklace.observe(left).contains(right),
+                    "a selected tip must not observe another selected tip in B(d)"
+                );
+            }
+        }
+    }
+    assert!(!selected.contains(&a2.identity));
+}
+
+#[test]
+fn one_early_next_round_block_does_not_advance_completed_prefix() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
+    use cordial_miners_core::consensus::round::latest_cordial_round;
+
+    let mut blocklace = Blocklace::new();
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    for block in &genesis {
+        insert(&mut blocklace, block);
+    }
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    for block in &round_one {
+        insert(&mut blocklace, block);
+    }
+    let early = create_mock_block(
+        1,
+        20,
+        round_one
+            .iter()
+            .map(|block| block.identity.clone())
+            .collect(),
+    );
+    insert(&mut blocklace, &early);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    assert_eq!(latest_cordial_round(&blocklace, 4, 1), Some(1));
+    let selected = select_predecessors_through_depth_with_mode(
+        &blocklace,
+        &bonds,
+        1,
+        PredecessorSelectionMode::Compatibility,
+    )
+    .expect("depth 1 remains selectable");
+    let expected: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    assert_eq!(selected, expected);
+}
+
+#[test]
+fn suffix_only_equivocation_does_not_change_prefix_selection() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
+
+    let mut blocklace = Blocklace::new();
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    for block in &genesis {
+        insert(&mut blocklace, block);
+    }
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    for block in &round_one {
+        insert(&mut blocklace, block);
+    }
+    let suffix_parents: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    let a2 = create_mock_block(1, 20, suffix_parents.clone());
+    let a2_conflict = create_mock_block(1, 21, suffix_parents);
+    insert(&mut blocklace, &a2);
+    insert(&mut blocklace, &a2_conflict);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    let expected: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    for mode in [
+        PredecessorSelectionMode::Compatibility,
+        PredecessorSelectionMode::Strict,
+    ] {
+        let selected = select_predecessors_through_depth_with_mode(&blocklace, &bonds, 1, mode)
+            .expect("suffix-only conflict is not a prefix equivocation");
+        assert_eq!(selected, expected);
+    }
+    assert!(!expected.contains(&a2.identity));
+    assert!(!expected.contains(&a2_conflict.identity));
+}
+
+#[test]
+fn prefix_equivocation_policies_preserve_coverage_without_direct_strict_tips() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
+
+    let mut blocklace = Blocklace::new();
+    let e1 = create_mock_block(1, 1, HashSet::new());
+    let e2 = create_mock_block(1, 2, HashSet::new());
+    let honest = create_mock_block(2, 3, HashSet::new());
+    insert(&mut blocklace, &e1);
+    insert(&mut blocklace, &e2);
+    insert(&mut blocklace, &honest);
+    let bonds = HashMap::from([(node(1), 100), (node(2), 100)]);
+
+    let compatible = select_predecessors_through_depth_with_mode(
+        &blocklace,
+        &bonds,
+        0,
+        PredecessorSelectionMode::Compatibility,
+    )
+    .expect("compatibility mode carries uncovered prefix branches");
+    assert_eq!(
+        compatible,
+        HashSet::from([
+            e1.identity.clone(),
+            e2.identity.clone(),
+            honest.identity.clone()
+        ])
+    );
+
+    let strict = select_predecessors_through_depth_with_mode(
+        &blocklace,
+        &bonds,
+        0,
+        PredecessorSelectionMode::Strict,
+    )
+    .expect_err("strict mode must report uncovered prefix equivocation branches");
+    match strict {
+        ProposalError::InsufficientEquivocationAcknowledgement { missing } => {
+            assert_eq!(
+                missing.into_iter().collect::<HashSet<_>>(),
+                HashSet::from([e1.identity.clone(), e2.identity.clone()])
+            );
+        }
+        other => panic!("unexpected strict selection error: {other:?}"),
+    }
+
+    let mut covered_view = Blocklace::new();
+    insert(&mut covered_view, &e1);
+    insert(&mut covered_view, &e2);
+    insert(
+        &mut covered_view,
+        &create_mock_block(
+            2,
+            4,
+            HashSet::from([e1.identity.clone(), e2.identity.clone()]),
+        ),
+    );
+    let later_honest = create_mock_block(3, 5, HashSet::new());
+    insert(&mut covered_view, &later_honest);
+    let covered_bonds = HashMap::from([(node(1), 100), (node(2), 100), (node(3), 100)]);
+    let strict = select_predecessors_through_depth_with_mode(
+        &covered_view,
+        &covered_bonds,
+        1,
+        PredecessorSelectionMode::Strict,
+    )
+    .expect("strict selection succeeds when prefix tips cover both branches");
+    assert!(!strict.contains(&e1.identity));
+    assert!(!strict.contains(&e2.identity));
+    assert!(strict.contains(&later_honest.identity));
+}
+
+#[test]
+fn prefix_selection_is_deterministic_for_equivalent_local_views() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
+
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    let a2 = create_mock_block(
+        1,
+        20,
+        round_one
+            .iter()
+            .map(|block| block.identity.clone())
+            .collect(),
+    );
+
+    let mut first = Blocklace::new();
+    for block in &genesis {
+        insert(&mut first, block);
+    }
+    for block in &round_one {
+        insert(&mut first, block);
+    }
+    insert(&mut first, &a2);
+
+    let mut equivalent = Blocklace::new();
+    for index in (0..genesis.len()).rev() {
+        insert(&mut equivalent, &genesis[index]);
+    }
+    for index in (0..round_one.len()).rev() {
+        insert(&mut equivalent, &round_one[index]);
+    }
+    insert(&mut equivalent, &a2);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    let first_selected = select_predecessors_through_depth_with_mode(
+        &first,
+        &bonds,
+        1,
+        PredecessorSelectionMode::Compatibility,
+    )
+    .expect("first view selection");
+    let equivalent_selected = select_predecessors_through_depth_with_mode(
+        &equivalent,
+        &bonds,
+        1,
+        PredecessorSelectionMode::Compatibility,
+    )
+    .expect("equivalent view selection");
+    assert_eq!(first_selected, equivalent_selected);
+}
+
+#[test]
+fn whole_view_selection_behavior_is_unchanged_by_prefix_selector() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
+
+    let mut blocklace = Blocklace::new();
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    for block in &genesis {
+        insert(&mut blocklace, block);
+    }
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    for block in &round_one {
+        insert(&mut blocklace, block);
+    }
+    let a2 = create_mock_block(
+        1,
+        20,
+        round_one
+            .iter()
+            .map(|block| block.identity.clone())
+            .collect(),
+    );
+    insert(&mut blocklace, &a2);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    let whole_view_expected: HashSet<_> = [
+        a2.identity.clone(),
+        round_one[1].identity.clone(),
+        round_one[2].identity.clone(),
+        round_one[3].identity.clone(),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(select_predecessors(&blocklace, &bonds), whole_view_expected);
+    assert_eq!(
+        select_predecessors_strict(&blocklace, &bonds),
+        whole_view_expected
+    );
+
+    let prefix_expected: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    assert_eq!(
+        select_predecessors_through_depth_with_mode(
+            &blocklace,
+            &bonds,
+            1,
+            PredecessorSelectionMode::Compatibility,
+        )
+        .expect("prefix selector"),
+        prefix_expected
+    );
+}
+
+#[test]
+fn prefix_compatibility_is_deterministic_with_uncovered_equivocations() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
+
+    let a1 = create_mock_block(1, 1, HashSet::new());
+    let a2 = create_mock_block(1, 2, HashSet::new());
+    let b1 = create_mock_block(2, 3, HashSet::new());
+    let b2 = create_mock_block(2, 4, HashSet::new());
+    let x = create_mock_block(
+        3,
+        5,
+        HashSet::from([a1.identity.clone(), b1.identity.clone()]),
+    );
+    let y = create_mock_block(4, 6, HashSet::from([a1.identity.clone()]));
+    let z = create_mock_block(5, 7, HashSet::from([b1.identity.clone()]));
+    let w = create_mock_block(
+        6,
+        8,
+        HashSet::from([a2.identity.clone(), b2.identity.clone()]),
+    );
+
+    let mut first = Blocklace::new();
+    for block in [&a1, &a2, &b1, &b2] {
+        insert(&mut first, block);
+    }
+    for block in [&x, &y, &z, &w] {
+        insert(&mut first, block);
+    }
+
+    let mut equivalent = Blocklace::new();
+    for block in [&b2, &b1, &a2, &a1] {
+        insert(&mut equivalent, block);
+    }
+    for block in [&w, &z, &y, &x] {
+        insert(&mut equivalent, block);
+    }
+
+    let bonds = HashMap::from([(node(1), 100), (node(2), 100)]);
+    let first_selected = select_predecessors_through_depth_with_mode(
+        &first,
+        &bonds,
+        1,
+        PredecessorSelectionMode::Compatibility,
+    )
+    .expect("first view selection");
+    let equivalent_selected = select_predecessors_through_depth_with_mode(
+        &equivalent,
+        &bonds,
+        1,
+        PredecessorSelectionMode::Compatibility,
+    )
+    .expect("equivalent view selection");
+
+    assert_eq!(
+        first_selected,
+        HashSet::from([
+            x.identity.clone(),
+            y.identity.clone(),
+            z.identity.clone(),
+            w.identity.clone(),
+        ])
+    );
+    assert_eq!(first_selected, equivalent_selected);
+}
+
 /// Bonded validators with no blocks are absent from tips; unbonded validators'
 /// blocks are ignored even when present in the blocklace.
 #[test]

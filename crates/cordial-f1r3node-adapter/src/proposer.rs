@@ -3,8 +3,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cordial_miners_core::Block;
 use cordial_miners_core::blocklace::Blocklace;
+use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
 use cordial_miners_core::consensus::{
-    CordialEquivocationEvidence, EvidencePool, select_predecessors, select_predecessors_strict,
+    CordialEquivocationEvidence, EvidencePool, PredecessorSelectionMode,
+    ProposalError as CoreProposalError, latest_cordial_round, select_predecessors,
+    select_predecessors_strict,
 };
 use cordial_miners_core::crypto::{SignatureScheme, block_hash};
 use cordial_miners_core::execution::{
@@ -44,6 +47,38 @@ impl std::fmt::Display for ProposeError {
 }
 
 impl std::error::Error for ProposeError {}
+
+/// Errors specific to the opt-in completed-round proposal path.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CompletedRoundProposeError {
+    NoCompletedRound,
+    PredecessorSelection(CoreProposalError),
+    Proposal(ProposeError),
+}
+
+impl std::fmt::Display for CompletedRoundProposeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoCompletedRound => write!(f, "no completed round available for proposal"),
+            Self::PredecessorSelection(error) => {
+                write!(f, "completed-round predecessor selection failed: {error:?}")
+            }
+            Self::Proposal(error) => write!(f, "proposal failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for CompletedRoundProposeError {}
+
+/// Authoritative validator parameters used to identify completed rounds.
+///
+/// Callers must supply these values from consensus configuration. They are not
+/// inferred from the bond map or the floating-point shard threshold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoundCompletionConfig {
+    pub n: usize,
+    pub f: usize,
+}
 
 pub trait TipSelector {
     fn select_tips(
@@ -678,7 +713,82 @@ where
         current_time_millis: u64,
     ) -> Result<Block, ProposeError> {
         let predecessors = self.tip_selector.select_tips(blocklace, &self.bonds);
+        self.propose_at_time_with_predecessors(
+            blocklace,
+            deploy_pool,
+            current_time_millis,
+            predecessors,
+        )
+    }
 
+    /// Propose using tips selected from the latest completed-round prefix.
+    ///
+    /// The empty blocklace keeps the existing genesis bootstrap behavior. For
+    /// a nonempty blocklace, the caller must supply authoritative n and f
+    /// through config; this method never falls back to whole-view selection.
+    pub fn propose_at_completed_round(
+        &mut self,
+        blocklace: &Blocklace,
+        deploy_pool: &DeployPool,
+        config: RoundCompletionConfig,
+        mode: PredecessorSelectionMode,
+    ) -> Result<Block, CompletedRoundProposeError> {
+        let current_time_millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|err| {
+                CompletedRoundProposeError::Proposal(ProposeError::Clock(err.to_string()))
+            })?
+            .as_millis()
+            .try_into()
+            .map_err(|_| {
+                CompletedRoundProposeError::Proposal(ProposeError::Clock(
+                    "Unix time does not fit in u64 milliseconds".into(),
+                ))
+            })?;
+
+        self.propose_at_completed_round_at_time(
+            blocklace,
+            deploy_pool,
+            current_time_millis,
+            config,
+            mode,
+        )
+    }
+
+    /// Deterministic-time variant of propose_at_completed_round.
+    pub fn propose_at_completed_round_at_time(
+        &mut self,
+        blocklace: &Blocklace,
+        deploy_pool: &DeployPool,
+        current_time_millis: u64,
+        config: RoundCompletionConfig,
+        mode: PredecessorSelectionMode,
+    ) -> Result<Block, CompletedRoundProposeError> {
+        let predecessors = if blocklace.dom().is_empty() {
+            HashSet::new()
+        } else {
+            let depth = latest_cordial_round(blocklace, config.n, config.f)
+                .ok_or(CompletedRoundProposeError::NoCompletedRound)?;
+            select_predecessors_through_depth_with_mode(blocklace, &self.bonds, depth, mode)
+                .map_err(CompletedRoundProposeError::PredecessorSelection)?
+        };
+
+        self.propose_at_time_with_predecessors(
+            blocklace,
+            deploy_pool,
+            current_time_millis,
+            predecessors,
+        )
+        .map_err(CompletedRoundProposeError::Proposal)
+    }
+
+    fn propose_at_time_with_predecessors(
+        &mut self,
+        blocklace: &Blocklace,
+        deploy_pool: &DeployPool,
+        current_time_millis: u64,
+        predecessors: HashSet<BlockIdentity>,
+    ) -> Result<Block, ProposeError> {
         let (pre_state_hash, block_number, bonds) = if predecessors.is_empty() {
             if blocklace.dom().is_empty() {
                 (vec![], 0u64, bonds_map_to_vec(&self.bonds))
