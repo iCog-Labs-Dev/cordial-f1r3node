@@ -298,9 +298,9 @@ fn finality_and_tau_converge_after_out_of_order_wave_delivery() {
 
 #[test]
 fn completed_prefix_selection_survives_delayed_depth_one_delivery_and_converges() {
+    use cordial_miners_core::consensus::PredecessorSelectionMode;
     use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
     use cordial_miners_core::consensus::round::{depth, latest_cordial_round};
-    use cordial_miners_core::consensus::PredecessorSelectionMode;
 
     let mut bonds = HashMap::new();
     for validator in 1..=4 {

@@ -17,9 +17,10 @@ use cordial_miners_core::types::{BlockContent, BlockIdentity, NodeId};
 
 use cordial_f1r3node_adapter::crypto_bridge::{F1r3flyCryptoAdapter, SigAlgorithm};
 use cordial_f1r3node_adapter::proposer::{
-    BlockBroadcaster, CompletedRoundProposeError, CordialProposer, DisseminationTipSelector,
-    EvidencePoolSource, ExecutionEngine, ProposeError, RecordingBroadcaster, RoundCompletionConfig,
-    RuntimeExecutionEngine, Secp256k1BlockSigner, TipSelector,
+    BlockBroadcaster, BlockSigner, CompletedRoundProposeError, CordialProposer,
+    DisseminationTipSelector, EvidencePoolSource, ExecutionEngine, ProposeError,
+    RecordingBroadcaster, RoundCompletionConfig, RuntimeExecutionEngine, Secp256k1BlockSigner,
+    TipSelector,
 };
 use cordial_f1r3node_adapter::slashing::SlashDeployFormatter;
 use models::casper::{
