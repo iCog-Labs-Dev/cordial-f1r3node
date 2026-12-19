@@ -15,15 +15,22 @@
 //!   exercises `Blocklace::insert` without cryptography (closure check and
 //!   commit only); `Secp256k1Scheme` adds signature verification. `Blocklace`
 //!   insertion does not run hash, sender, chain-axiom, or cordial checks.
+//! - `scenarios` time only `validate_block` on rejection fixtures; key
+//!   derivation, signing, DAG construction, and preflight assertions are setup.
+//! - `missing_parent_buffer` times only `retry_buffered_blocks`. Rebuilding the
+//!   fresh history, inserting any arrived parent, and buffering the candidate
+//!   are untimed setup.
 use cordial_miners_core::Block;
 use cordial_miners_core::bench_support as support;
 use cordial_miners_core::blocklace::Blocklace;
-use cordial_miners_core::consensus::validation::{
-    InvalidBlock, ValidationConfig, validate_block, validated_insert,
+use cordial_miners_core::consensus::{
+    BufferOutcome, PendingBlockBuffer,
+    validation::{InvalidBlock, ValidationConfig, validate_block, validated_insert},
 };
 use cordial_miners_core::crypto::{self, Secp256k1Scheme};
 use cordial_miners_core::types::{BlockIdentity, NodeId};
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
+use k256::ecdsa::SigningKey;
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::hint::black_box;
@@ -157,6 +164,8 @@ fn bench_validation(c: &mut Criterion) {
     bench_primitives(c);
     bench_isolated_checks(c);
     bench_insertion(c);
+    bench_scenarios(c);
+    bench_missing_parent_buffer(c);
 }
 
 fn bench_primitives(c: &mut Criterion) {
@@ -510,6 +519,366 @@ fn bench_insertion(c: &mut Criterion) {
                             } else {
                                 let _ = black_box(fresh.insert(owned, &support::FixtureVerifier));
                             }
+                        },
+                        BatchSize::PerIteration,
+                    );
+                });
+            }
+        }
+    }
+    group.finish();
+}
+
+fn scenario_fixture(
+    case: &str,
+    validators: usize,
+    count: usize,
+) -> (Blocklace, HashMap<NodeId, u64>, Block, ValidationConfig) {
+    let config = ValidationConfig::strict();
+    match case {
+        "missing_parent" => {
+            let (dag, bonds, candidate) = support::signed_dag_with(validators, count);
+            let phantom =
+                support::block(support::node(validators), u64::MAX, HashSet::new(), 8).identity;
+            let mut content = candidate.content.clone();
+            content.predecessors.insert(phantom.clone());
+            let creator = candidate.identity.creator;
+            let content_hash = crypto::block_hash(&creator, &content);
+            let candidate = Block {
+                identity: BlockIdentity {
+                    content_hash,
+                    creator,
+                    signature: crypto::sign(&content_hash, &[1u8; 32]),
+                },
+                content,
+            };
+            let result = validate_block(&candidate, &dag, &bonds, &config);
+            assert_eq!(
+                result.errors(),
+                [InvalidBlock::MissingPredecessors {
+                    missing: vec![phantom],
+                }]
+            );
+            (dag, bonds, candidate, config)
+        }
+        "equivocation" => {
+            let (dag, bonds, _) = support::signed_dag_with(validators, count);
+            let key = SigningKey::from_slice(&[1u8; 32]).expect("fixture key");
+            let candidate = support::signed_block(&key, u64::MAX, HashSet::new());
+            let result = validate_block(&candidate, &dag, &bonds, &config);
+            assert!(
+                result.errors().iter().any(|error| matches!(
+                    error,
+                    InvalidBlock::Equivocation { conflicting }
+                        if conflicting.creator == candidate.identity.creator
+                )),
+                "expected an equivocation naming validator 0: {:?}",
+                result.errors()
+            );
+            (dag, bonds, candidate, config)
+        }
+        "hidden_equivocation" => {
+            let (mut dag, bonds, candidate) = support::signed_dag_with(validators, count);
+            let key = SigningKey::from_slice(&[2u8; 32]).expect("fixture key");
+            let extra = support::signed_block(&key, u64::MAX, HashSet::new());
+            dag.insert(extra.clone(), &Secp256k1Scheme)
+                .expect("insert known fork");
+            let result = validate_block(&candidate, &dag, &bonds, &config);
+            assert_eq!(
+                result.errors(),
+                [InvalidBlock::HiddenEquivocation {
+                    creator: extra.identity.creator.clone(),
+                    round: 0,
+                    hidden: vec![extra.identity],
+                }]
+            );
+            (dag, bonds, candidate, config)
+        }
+        "unknown_sender" => {
+            let (dag, bonds, original) = support::signed_dag_with(validators, count);
+            let key = SigningKey::from_slice(&[0x55; 32]).expect("fixture key");
+            let candidate =
+                support::signed_block(&key, u64::MAX, original.content.predecessors.clone());
+            let result = validate_block(&candidate, &dag, &bonds, &config);
+            assert_eq!(
+                result.errors(),
+                [InvalidBlock::UnknownSender {
+                    creator: candidate.identity.creator.clone(),
+                }]
+            );
+            (dag, bonds, candidate, config)
+        }
+        "invalid_signature" => {
+            let (dag, bonds, mut candidate) = support::signed_dag_with(validators, count);
+            candidate.identity.signature = vec![0xFF];
+            let result = validate_block(&candidate, &dag, &bonds, &config);
+            assert_eq!(result.errors(), [InvalidBlock::InvalidSignature]);
+            (dag, bonds, candidate, config)
+        }
+        "invalid_content_hash" => {
+            let (dag, bonds, mut candidate) = support::signed_dag_with(validators, count);
+            let expected = candidate.identity.content_hash;
+            candidate.identity.content_hash[0] ^= 0xFF;
+            candidate.identity.signature =
+                crypto::sign(&candidate.identity.content_hash, &[1u8; 32]);
+            let actual = candidate.identity.content_hash;
+            let result = validate_block(&candidate, &dag, &bonds, &config);
+            assert_eq!(
+                result.errors(),
+                [InvalidBlock::InvalidContentHash { expected, actual }]
+            );
+            (dag, bonds, candidate, config)
+        }
+        _ => panic!("unknown scenario: {case}"),
+    }
+}
+
+fn bench_scenarios(c: &mut Criterion) {
+    let mut group = c.benchmark_group("block_validation/scenarios");
+    group.sample_size(20);
+    group.measurement_time(Duration::from_secs(2));
+    let sizes = if support::smoke() {
+        vec![8, 16]
+    } else {
+        support::sizes(&[16, 32], &[16, 32, 100, 1_000, 4_000])
+    };
+    let validator_sets = if support::smoke() {
+        vec![4]
+    } else {
+        vec![4, 10]
+    };
+    for validators in validator_sets {
+        for n in sizes.clone() {
+            let count = support::history_len(n, validators);
+            for case in [
+                "missing_parent",
+                "equivocation",
+                "hidden_equivocation",
+                "unknown_sender",
+                "invalid_signature",
+                "invalid_content_hash",
+            ] {
+                let fixture = OnceCell::new();
+                let label = if validators == 4 {
+                    case.to_string()
+                } else {
+                    format!("{case}/v{validators}")
+                };
+                group.bench_function(BenchmarkId::new(label, count), |b| {
+                    let (dag, bonds, candidate, config) = fixture.get_or_init(|| {
+                        eprintln!(
+                            "fixture: block_validation/scenarios/{case}/v{validators}/{count}"
+                        );
+                        scenario_fixture(case, validators, count)
+                    });
+                    b.iter(|| {
+                        validate_block(
+                            black_box(candidate),
+                            black_box(dag),
+                            black_box(bonds),
+                            black_box(config),
+                        )
+                    });
+                });
+            }
+        }
+    }
+    group.finish();
+}
+
+struct BufferFixture {
+    history: Blocklace,
+    ordered: Vec<BlockIdentity>,
+    bonds: HashMap<NodeId, u64>,
+    candidate: Block,
+    parent: Option<Block>,
+    missing: HashSet<BlockIdentity>,
+    config: ValidationConfig,
+}
+
+fn rebuild_blocklace(
+    dag: &Blocklace,
+    ordered: &[BlockIdentity],
+    extra: Option<&Block>,
+) -> Blocklace {
+    let mut fresh = Blocklace::new();
+    for id in ordered {
+        fresh
+            .insert(
+                dag.get(id).expect("history block"),
+                &support::FixtureVerifier,
+            )
+            .expect("rebuild");
+    }
+    if let Some(block) = extra {
+        fresh
+            .insert(block.clone(), &support::FixtureVerifier)
+            .expect("insert setup parent");
+    }
+    fresh
+}
+
+fn buffer_fixture(case: &str, validators: usize, count: usize) -> BufferFixture {
+    let (history, bonds, base_candidate) = support::signed_dag_with(validators, count);
+    let history_blocks: HashSet<_> = history
+        .dom()
+        .iter()
+        .map(|id| history.get(id).expect("signed history"))
+        .collect();
+    let ordered = cordial_miners_core::consensus::xsort(&history_blocks).expect("signed topology");
+    let key0 = SigningKey::from_slice(&[1u8; 32]).expect("fixture key");
+    let key1 = SigningKey::from_slice(&[2u8; 32]).expect("fixture key");
+    let config = ValidationConfig::strict();
+
+    let (parent, candidate) = match case {
+        "retry_resolves" | "retry_still_missing" => {
+            let parent =
+                support::signed_block(&key1, u64::MAX, base_candidate.content.predecessors.clone());
+            let mut predecessors = base_candidate.content.predecessors.clone();
+            predecessors.insert(parent.identity.clone());
+            let candidate = support::signed_block(&key0, u64::MAX - 1, predecessors);
+            (Some(parent), candidate)
+        }
+        "retry_rejects_equivocation" => {
+            let parent = support::signed_block(&key1, u64::MAX, HashSet::new());
+            let candidate = support::signed_block(
+                &key0,
+                u64::MAX - 1,
+                HashSet::from([parent.identity.clone()]),
+            );
+            (Some(parent), candidate)
+        }
+        _ => panic!("unknown buffer case: {case}"),
+    };
+
+    let missing: HashSet<BlockIdentity> = candidate
+        .content
+        .predecessors
+        .iter()
+        .filter(|predecessor| history.content(predecessor).is_none())
+        .cloned()
+        .collect();
+    assert_eq!(
+        missing.len(),
+        1,
+        "fixture must have exactly one missing parent"
+    );
+
+    let include_parent = case != "retry_still_missing";
+    let mut check_dag = rebuild_blocklace(
+        &history,
+        &ordered,
+        include_parent.then_some(parent.as_ref().expect("parent")),
+    );
+    let mut check_buffer = PendingBlockBuffer::new();
+    assert_eq!(
+        check_buffer
+            .buffer_block_with_missing_predecessors_known(candidate.clone(), missing.clone()),
+        BufferOutcome::Buffered
+    );
+    let rejected = check_buffer.retry_buffered_blocks(&mut check_dag, &bonds, &config);
+    match case {
+        "retry_resolves" => {
+            assert!(rejected.is_empty());
+            assert!(check_dag.get(&candidate.identity).is_some());
+            assert!(check_buffer.buffered_blocks.is_empty());
+        }
+        "retry_still_missing" => {
+            assert!(rejected.is_empty());
+            assert!(check_dag.get(&candidate.identity).is_none());
+            assert!(
+                check_buffer
+                    .buffered_blocks
+                    .contains_key(&candidate.identity)
+            );
+        }
+        "retry_rejects_equivocation" => {
+            assert_eq!(rejected.len(), 1);
+            assert_eq!(rejected[0].0.identity, candidate.identity);
+            assert!(
+                rejected[0]
+                    .1
+                    .iter()
+                    .any(|error| matches!(error, InvalidBlock::Equivocation { .. })),
+                "expected equivocation after parent arrives: {:?}",
+                rejected[0].1
+            );
+            assert!(check_dag.get(&candidate.identity).is_none());
+            assert!(check_buffer.buffered_blocks.is_empty());
+        }
+        _ => unreachable!(),
+    }
+
+    BufferFixture {
+        history,
+        ordered,
+        bonds,
+        candidate,
+        parent,
+        missing,
+        config,
+    }
+}
+
+fn bench_missing_parent_buffer(c: &mut Criterion) {
+    let mut group = c.benchmark_group("block_validation/missing_parent_buffer");
+    group.sample_size(10);
+    group.measurement_time(Duration::from_secs(2));
+    let sizes = if support::smoke() {
+        vec![8, 16]
+    } else {
+        support::sizes(&[16, 32], &[16, 32, 100, 1_000])
+    };
+    let validator_sets = if support::smoke() {
+        vec![4]
+    } else {
+        vec![4, 10]
+    };
+    for validators in validator_sets {
+        for n in sizes.clone() {
+            let count = support::history_len(n, validators);
+            for case in [
+                "retry_resolves",
+                "retry_still_missing",
+                "retry_rejects_equivocation",
+            ] {
+                let fixture = OnceCell::new();
+                let label = if validators == 4 {
+                    case.to_string()
+                } else {
+                    format!("{case}/v{validators}")
+                };
+                group.bench_function(BenchmarkId::new(label, count), |b| {
+                    let fixture = fixture.get_or_init(|| {
+                        eprintln!(
+                            "fixture: block_validation/missing_parent_buffer/{case}/v{validators}/{count}"
+                        );
+                        buffer_fixture(case, validators, count)
+                    });
+                    let include_parent = case != "retry_still_missing";
+                    b.iter_batched_ref(
+                        || {
+                            let dag = rebuild_blocklace(
+                                &fixture.history,
+                                &fixture.ordered,
+                                include_parent.then_some(fixture.parent.as_ref().expect("parent")),
+                            );
+                            let mut buffer = PendingBlockBuffer::new();
+                            assert_eq!(
+                                buffer.buffer_block_with_missing_predecessors_known(
+                                    fixture.candidate.clone(),
+                                    fixture.missing.clone(),
+                                ),
+                                BufferOutcome::Buffered
+                            );
+                            (dag, buffer)
+                        },
+                        |(dag, buffer)| {
+                            black_box(buffer.retry_buffered_blocks(
+                                dag,
+                                &fixture.bonds,
+                                &fixture.config,
+                            ))
                         },
                         BatchSize::PerIteration,
                     );
