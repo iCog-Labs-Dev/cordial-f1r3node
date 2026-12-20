@@ -127,9 +127,15 @@ fn distribution_name(distribution: Distribution) -> &'static str {
 }
 
 fn configure_group(group: &mut BenchmarkGroup<'_, WallTime>, validators: usize) {
+    let routine = !support::large();
     let heavy = validators > 10;
-    group.sample_size(if heavy { 10 } else { 20 });
-    group.measurement_time(Duration::from_secs(2));
+    group.sample_size(if routine || heavy { 10 } else { 20 });
+    if routine {
+        group.measurement_time(Duration::from_millis(250));
+        group.warm_up_time(Duration::from_millis(250));
+    } else {
+        group.measurement_time(Duration::from_secs(2));
+    }
 }
 
 fn check_order(dag: &Blocklace, result: &[BlockIdentity]) {
@@ -468,14 +474,14 @@ fn bench_scenario_ordering<B, F>(
 
 fn bench_consensus_matrix(c: &mut Criterion) {
     let mut group = c.benchmark_group("consensus_scenarios/matrix");
-    let distributions = if support::smoke() {
-        vec![Distribution::Uniform, Distribution::Skewed]
-    } else {
+    let distributions = if support::large() {
         vec![
             Distribution::Uniform,
             Distribution::Skewed,
             Distribution::LongTail,
         ]
+    } else {
+        vec![Distribution::Uniform, Distribution::Skewed]
     };
     for validators in support::sizes(&[4, 10], &[4, 10, 50]) {
         configure_group(&mut group, validators);

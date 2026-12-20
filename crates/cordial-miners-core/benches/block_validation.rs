@@ -170,8 +170,14 @@ fn bench_validation(c: &mut Criterion) {
 
 fn bench_primitives(c: &mut Criterion) {
     let mut group = c.benchmark_group("block_validation/primitives");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let routine = !support::large();
+    group.sample_size(if routine { 10 } else { 20 });
+    if routine {
+        group.measurement_time(Duration::from_millis(250));
+        group.warm_up_time(Duration::from_millis(250));
+    } else {
+        group.measurement_time(Duration::from_secs(2));
+    }
 
     let creator = support::node(0);
     let content = cordial_miners_core::types::BlockContent {
@@ -364,8 +370,14 @@ fn isolated_candidate(
 
 fn bench_isolated_checks(c: &mut Criterion) {
     let mut group = c.benchmark_group("block_validation/checks_isolated");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let routine = !support::large();
+    group.sample_size(if routine { 10 } else { 20 });
+    if routine {
+        group.measurement_time(Duration::from_millis(250));
+        group.warm_up_time(Duration::from_millis(250));
+    } else {
+        group.measurement_time(Duration::from_secs(2));
+    }
     let sizes = if support::smoke() {
         vec![8, 16]
     } else {
@@ -430,8 +442,14 @@ fn bench_isolated_checks(c: &mut Criterion) {
 
 fn bench_insertion(c: &mut Criterion) {
     let mut group = c.benchmark_group("block_validation/insertion");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let routine = !support::large();
+    group.sample_size(if routine { 10 } else { 20 });
+    if routine {
+        group.measurement_time(Duration::from_millis(250));
+        group.warm_up_time(Duration::from_millis(250));
+    } else {
+        group.measurement_time(Duration::from_secs(2));
+    }
     let sizes = if support::smoke() {
         vec![8, 16]
     } else {
@@ -635,8 +653,14 @@ fn scenario_fixture(
 
 fn bench_scenarios(c: &mut Criterion) {
     let mut group = c.benchmark_group("block_validation/scenarios");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let routine = !support::large();
+    group.sample_size(if routine { 10 } else { 20 });
+    if routine {
+        group.measurement_time(Duration::from_millis(250));
+        group.warm_up_time(Duration::from_millis(250));
+    } else {
+        group.measurement_time(Duration::from_secs(2));
+    }
     let sizes = if support::smoke() {
         vec![8, 16]
     } else {
@@ -822,8 +846,14 @@ fn buffer_fixture(case: &str, validators: usize, count: usize) -> BufferFixture 
 
 fn bench_missing_parent_buffer(c: &mut Criterion) {
     let mut group = c.benchmark_group("block_validation/missing_parent_buffer");
+    let routine = !support::large();
     group.sample_size(10);
-    group.measurement_time(Duration::from_secs(2));
+    if routine {
+        group.measurement_time(Duration::from_millis(250));
+        group.warm_up_time(Duration::from_millis(250));
+    } else {
+        group.measurement_time(Duration::from_secs(2));
+    }
     let sizes = if support::smoke() {
         vec![8, 16]
     } else {

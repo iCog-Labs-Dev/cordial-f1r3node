@@ -227,14 +227,36 @@ fn distributions() -> [Distribution; 4] {
     ]
 }
 
+fn distributions_for(decision_sensitive: &[Distribution]) -> Vec<Distribution> {
+    if support::smoke() || support::large() {
+        return distributions().to_vec();
+    }
+    let mut selected = vec![Distribution::Uniform, Distribution::Skewed];
+    for &distribution in decision_sensitive {
+        if !selected.contains(&distribution) {
+            selected.push(distribution);
+        }
+    }
+    selected
+}
+
 fn include_cold(validators: usize, waves: usize) -> bool {
     validators <= 10 && (!support::large() || waves <= 3)
 }
 
+fn configure_timing(group: &mut BenchmarkGroup<'_, WallTime>, heavy: bool) {
+    let routine = !support::large();
+    group.sample_size(if routine || heavy { 10 } else { 20 });
+    if routine {
+        group.measurement_time(Duration::from_millis(250));
+        group.warm_up_time(Duration::from_millis(250));
+    } else {
+        group.measurement_time(Duration::from_secs(2));
+    }
+}
+
 fn configure_group(group: &mut BenchmarkGroup<'_, WallTime>, validators: usize, waves: usize) {
-    let heavy = validators > 10 || waves > 3;
-    group.sample_size(if heavy { 10 } else { 20 });
-    group.measurement_time(Duration::from_secs(2));
+    configure_timing(group, validators > 10 || waves > 3);
 }
 
 fn bench_fixture_warm_cold<F, G>(
@@ -411,7 +433,7 @@ fn bench_approval(c: &mut Criterion) {
     }
     for &validators in &validator_sets {
         for &waves in &wave_sets {
-            for distribution in distributions() {
+            for distribution in distributions_for(&[]) {
                 configure_group(&mut group, validators, waves);
                 let include_cold = include_cold(validators, waves);
                 let spec = FixtureSpec {
@@ -513,7 +535,7 @@ fn bench_ratification(c: &mut Criterion) {
     }
     for &validators in &validator_sets {
         for &waves in &wave_sets {
-            for distribution in distributions() {
+            for distribution in distributions_for(&[]) {
                 configure_group(&mut group, validators, waves);
                 let include_cold = include_cold(validators, waves);
                 let spec = FixtureSpec {
@@ -651,7 +673,7 @@ fn bench_super_ratification(c: &mut Criterion) {
     }
     for &validators in &validator_sets {
         for &waves in &wave_sets {
-            for distribution in distributions() {
+            for distribution in distributions_for(&[]) {
                 configure_group(&mut group, validators, waves);
                 let include_cold = include_cold(validators, waves);
                 let spec = FixtureSpec {
@@ -724,9 +746,8 @@ fn bench_supermajority(c: &mut Criterion) {
     // `WeightSnapshot` inside every timed call.
     let mut group = c.benchmark_group("ratification/supermajority");
     for validators in support::sizes(&[4, 10], &[4, 10, 50]) {
-        group.sample_size(if validators > 10 { 10 } else { 20 });
-        group.measurement_time(Duration::from_secs(2));
-        for distribution in distributions() {
+        configure_timing(&mut group, validators > 10);
+        for distribution in distributions_for(&[Distribution::Boundary]) {
             let bonds = support::weights(distribution, validators);
             let total: u128 = bonds.values().map(|weight| u128::from(*weight)).sum();
             for (count_name, count) in [
@@ -1026,8 +1047,7 @@ fn bench_scenarios(c: &mut Criterion) {
     // region is one `weighted_super_ratifies` call on the prepared DAG.
     let mut group = c.benchmark_group("ratification/scenarios");
     for validators in support::sizes(&[4, 10], &[4, 10, 50]) {
-        group.sample_size(if validators > 10 { 10 } else { 20 });
-        group.measurement_time(Duration::from_secs(2));
+        configure_timing(&mut group, validators > 10);
         for case in [
             "full_participation",
             "insufficient_support",

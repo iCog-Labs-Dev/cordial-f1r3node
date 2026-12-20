@@ -92,9 +92,15 @@ fn distribution_name(distribution: Distribution) -> &'static str {
 }
 
 fn configure_group(group: &mut BenchmarkGroup<'_, WallTime>, validators: usize, waves: usize) {
+    let routine = !support::large();
     let heavy = validators > 10 || waves >= 3;
-    group.sample_size(if heavy { 10 } else { 20 });
-    group.measurement_time(Duration::from_secs(2));
+    group.sample_size(if routine || heavy { 10 } else { 20 });
+    if routine {
+        group.measurement_time(Duration::from_millis(250));
+        group.warm_up_time(Duration::from_millis(250));
+    } else {
+        group.measurement_time(Duration::from_secs(2));
+    }
 }
 
 fn include_cold(validators: usize, waves: usize) -> bool {
@@ -352,12 +358,17 @@ fn bench_lookup_distributions(c: &mut Criterion) {
     let mut group = c.benchmark_group("leader_lookup/distributions");
     let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
     let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
+    let distributions: &[Distribution] = if support::smoke() || support::large() {
+        &[Distribution::LongTail, Distribution::Boundary]
+    } else {
+        &[]
+    };
     for &validators in &validator_sets {
         let leader_selection = support::rotating_leader(validators);
         for &waves in &wave_sets {
             configure_group(&mut group, validators, waves);
             let include_cold = include_cold(validators, waves);
-            for distribution in [Distribution::LongTail, Distribution::Boundary] {
+            for &distribution in distributions {
                 let fixture = OnceCell::new();
                 let label = format!(
                     "latest_weighted_final_leader_{}",

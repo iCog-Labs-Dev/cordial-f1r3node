@@ -83,9 +83,15 @@ fn configure_matrix_group(
     validators: usize,
     waves: usize,
 ) {
+    let routine = !support::large();
     let heavy = validators > 10 || waves >= 3;
-    group.sample_size(if heavy { 10 } else { 20 });
-    group.measurement_time(Duration::from_secs(2));
+    group.sample_size(if routine || heavy { 10 } else { 20 });
+    if routine {
+        group.measurement_time(Duration::from_millis(250));
+        group.warm_up_time(Duration::from_millis(250));
+    } else {
+        group.measurement_time(Duration::from_secs(2));
+    }
 }
 
 struct SuffixFixture {
@@ -193,14 +199,14 @@ fn bench_ordering_matrix(c: &mut Criterion) {
     let mut group = c.benchmark_group("tau_ordering/matrix");
     let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
     let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
-    let distributions = if support::smoke() {
-        vec![Distribution::Uniform, Distribution::Skewed]
-    } else {
+    let distributions = if support::large() {
         vec![
             Distribution::Uniform,
             Distribution::Skewed,
             Distribution::LongTail,
         ]
+    } else {
+        vec![Distribution::Uniform, Distribution::Skewed]
     };
     for &validators in &validator_sets {
         let leader_selection = support::rotating_leader(validators);
