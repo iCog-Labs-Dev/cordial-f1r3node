@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::block::Block;
 use crate::blocklace::Blocklace;
-use crate::types::{BlockContent, BlockIdentity};
+use crate::types::{BlockContent, BlockIdentity, NodeId};
 
 /// Compute the depth (round number) of a single block.
 ///
@@ -172,4 +172,35 @@ pub fn latest_cordial_round(blocklace: &Blocklace, n: usize, f: usize) -> Option
     (0..=max_d)
         .rev()
         .find(|&d| is_round_cordial(blocklace, d, n, f))
+}
+
+/// Find the latest completed round using only the authorized miner population.
+///
+/// The generic round query above counts every creator in a blocklace. A
+/// proposer must not advance when an unbonded creator supplies the block that
+/// appears to complete a round. `validators` is the authoritative population,
+/// not a set inferred from observed blocks.
+pub fn latest_authorized_cordial_round(
+    blocklace: &Blocklace,
+    validators: &HashSet<NodeId>,
+    f: usize,
+) -> Option<u64> {
+    let n = validators.len();
+    if n < 3 || f > (n - 1) / 3 {
+        return None;
+    }
+    let required = n.checked_add(f)? / 2 + 1;
+    let mut creators_by_round: HashMap<u64, HashSet<NodeId>> = HashMap::new();
+    for (identity, round) in compute_all_depths(blocklace) {
+        if validators.contains(&identity.creator) {
+            creators_by_round
+                .entry(round)
+                .or_default()
+                .insert(identity.creator);
+        }
+    }
+    creators_by_round
+        .into_iter()
+        .filter_map(|(round, creators)| (creators.len() >= required).then_some(round))
+        .max()
 }

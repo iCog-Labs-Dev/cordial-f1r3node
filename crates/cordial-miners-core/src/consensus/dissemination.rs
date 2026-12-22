@@ -37,6 +37,7 @@ use crate::Block;
 use crate::blocklace::Blocklace;
 use crate::consensus::cordiality::all_equivocations;
 use crate::consensus::fork_choice::collect_validator_tips;
+use crate::consensus::round::depth_prefix;
 use crate::consensus::validation::{InvalidBlock, ValidationConfig, validated_insert};
 use crate::types::{BlockContent, BlockIdentity, NodeId};
 
@@ -173,6 +174,55 @@ pub fn select_predecessors_with_mode(
     }
 
     predecessors
+}
+
+/// Select maximal predecessors from the depth-`d` prefix.
+///
+/// Unlike [`select_predecessors_with_mode`], this evaluates maximality using
+/// only blocks in `B(d)`. A suffix block therefore cannot hide a prefix tip.
+/// Algorithm 1 points to the prefix tips, at most two per creator. When more
+/// than two are present, this implementation chooses the
+/// lowest block identities so equivalent views make the same choice.
+///
+/// This function intentionally does not apply an acknowledgement-count
+/// threshold; readiness is a separate concern.
+pub fn select_predecessors_through_depth(
+    blocklace: &Blocklace,
+    bonds: &HashMap<NodeId, u64>,
+    d: u64,
+) -> HashSet<BlockIdentity> {
+    let prefix = depth_prefix(blocklace, d);
+    let prefix_ids: HashSet<BlockIdentity> = prefix
+        .iter()
+        .map(|block| &block.identity)
+        .filter(|id| bonds.contains_key(&id.creator))
+        .cloned()
+        .collect();
+
+    // A prefix tip is maximal relative to B(d), not relative to the full DAG.
+    let mut observed_by_another_prefix_block = HashSet::new();
+    for candidate in &prefix_ids {
+        for observed in blocklace.observe(candidate) {
+            if &observed != candidate && prefix_ids.contains(&observed) {
+                observed_by_another_prefix_block.insert(observed);
+            }
+        }
+    }
+    // Algorithm 1 limits direct pointers to two tips per miner.
+    let mut by_creator: HashMap<NodeId, Vec<BlockIdentity>> = HashMap::new();
+    for predecessor in prefix_ids.difference(&observed_by_another_prefix_block) {
+        by_creator
+            .entry(predecessor.creator.clone())
+            .or_default()
+            .push(predecessor.clone());
+    }
+    by_creator
+        .into_values()
+        .flat_map(|mut tips| {
+            tips.sort();
+            tips.into_iter().take(2)
+        })
+        .collect()
 }
 
 /// Select predecessors for a newly created block (compatibility mode).

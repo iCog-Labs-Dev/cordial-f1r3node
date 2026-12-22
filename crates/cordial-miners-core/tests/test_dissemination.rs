@@ -508,6 +508,424 @@ fn deterministic_predecessor_selection() {
 // ADDITIONAL TESTS (robustness and edge cases)
 // ============================================================================
 
+#[test]
+fn prefix_predecessors_select_exact_completed_round_tips() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+    use cordial_miners_core::consensus::round::{depth, latest_cordial_round};
+
+    let mut blocklace = Blocklace::new();
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    for block in &genesis {
+        insert(&mut blocklace, block);
+    }
+
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    for block in &round_one {
+        insert(&mut blocklace, block);
+    }
+
+    let a2 = create_mock_block(
+        1,
+        20,
+        round_one
+            .iter()
+            .map(|block| block.identity.clone())
+            .collect(),
+    );
+    insert(&mut blocklace, &a2);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    let d = latest_cordial_round(&blocklace, 4, 1).expect("round 1 is completed");
+    assert_eq!(d, 1);
+
+    let selected = select_predecessors_through_depth(&blocklace, &bonds, d);
+    let expected: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    assert_eq!(selected, expected, "A2 must not replace A1 in B(1)");
+
+    for predecessor in &selected {
+        assert!(depth(&blocklace, predecessor).unwrap() <= d);
+    }
+    for left in &selected {
+        for right in &selected {
+            if left != right {
+                assert!(
+                    !blocklace.observe(left).contains(right),
+                    "a selected tip must not observe another selected tip in B(d)"
+                );
+            }
+        }
+    }
+    assert!(!selected.contains(&a2.identity));
+}
+
+#[test]
+fn one_early_next_round_block_does_not_advance_completed_prefix() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+    use cordial_miners_core::consensus::round::latest_cordial_round;
+
+    let mut blocklace = Blocklace::new();
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    for block in &genesis {
+        insert(&mut blocklace, block);
+    }
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    for block in &round_one {
+        insert(&mut blocklace, block);
+    }
+    let early = create_mock_block(
+        1,
+        20,
+        round_one
+            .iter()
+            .map(|block| block.identity.clone())
+            .collect(),
+    );
+    insert(&mut blocklace, &early);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    assert_eq!(latest_cordial_round(&blocklace, 4, 1), Some(1));
+    let selected = select_predecessors_through_depth(&blocklace, &bonds, 1);
+    let expected: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    assert_eq!(selected, expected);
+}
+
+#[test]
+fn suffix_only_equivocation_does_not_change_prefix_selection() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+
+    let mut blocklace = Blocklace::new();
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    for block in &genesis {
+        insert(&mut blocklace, block);
+    }
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    for block in &round_one {
+        insert(&mut blocklace, block);
+    }
+    let suffix_parents: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    let a2 = create_mock_block(1, 20, suffix_parents.clone());
+    let a2_conflict = create_mock_block(1, 21, suffix_parents);
+    insert(&mut blocklace, &a2);
+    insert(&mut blocklace, &a2_conflict);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    let expected: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    let selected = select_predecessors_through_depth(&blocklace, &bonds, 1);
+    assert_eq!(selected, expected);
+    assert!(!expected.contains(&a2.identity));
+    assert!(!expected.contains(&a2_conflict.identity));
+}
+
+#[test]
+fn prefix_selects_visible_equivocation_tips() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+
+    let mut blocklace = Blocklace::new();
+    let e1 = create_mock_block(1, 1, HashSet::new());
+    let e2 = create_mock_block(1, 2, HashSet::new());
+    let honest = create_mock_block(2, 3, HashSet::new());
+    insert(&mut blocklace, &e1);
+    insert(&mut blocklace, &e2);
+    insert(&mut blocklace, &honest);
+    let bonds = HashMap::from([(node(1), 100), (node(2), 100)]);
+
+    let selected = select_predecessors_through_depth(&blocklace, &bonds, 0);
+    assert_eq!(
+        selected,
+        HashSet::from([
+            e1.identity.clone(),
+            e2.identity.clone(),
+            honest.identity.clone()
+        ])
+    );
+
+    let mut covered_view = Blocklace::new();
+    insert(&mut covered_view, &e1);
+    insert(&mut covered_view, &e2);
+    insert(
+        &mut covered_view,
+        &create_mock_block(
+            2,
+            4,
+            HashSet::from([e1.identity.clone(), e2.identity.clone()]),
+        ),
+    );
+    let later_honest = create_mock_block(3, 5, HashSet::new());
+    insert(&mut covered_view, &later_honest);
+    let covered_bonds = HashMap::from([(node(1), 100), (node(2), 100), (node(3), 100)]);
+    let selected = select_predecessors_through_depth(&covered_view, &covered_bonds, 1);
+    assert!(!selected.contains(&e1.identity));
+    assert!(!selected.contains(&e2.identity));
+    assert!(selected.contains(&later_honest.identity));
+}
+
+#[test]
+fn prefix_selection_is_deterministic_for_equivalent_local_views() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    let a2 = create_mock_block(
+        1,
+        20,
+        round_one
+            .iter()
+            .map(|block| block.identity.clone())
+            .collect(),
+    );
+
+    let mut first = Blocklace::new();
+    for block in &genesis {
+        insert(&mut first, block);
+    }
+    for block in &round_one {
+        insert(&mut first, block);
+    }
+    insert(&mut first, &a2);
+
+    let mut equivalent = Blocklace::new();
+    for index in (0..genesis.len()).rev() {
+        insert(&mut equivalent, &genesis[index]);
+    }
+    for index in (0..round_one.len()).rev() {
+        insert(&mut equivalent, &round_one[index]);
+    }
+    insert(&mut equivalent, &a2);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    let first_selected = select_predecessors_through_depth(&first, &bonds, 1);
+    let equivalent_selected = select_predecessors_through_depth(&equivalent, &bonds, 1);
+    assert_eq!(first_selected, equivalent_selected);
+}
+
+#[test]
+fn whole_view_selection_behavior_is_unchanged_by_prefix_selector() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+
+    let mut blocklace = Blocklace::new();
+    let genesis: Vec<_> = (1..=4)
+        .map(|id| create_mock_block(id, id, HashSet::new()))
+        .collect();
+    for block in &genesis {
+        insert(&mut blocklace, block);
+    }
+    let round_one: Vec<_> = (1..=4)
+        .map(|id| {
+            create_mock_block(
+                id,
+                id + 10,
+                HashSet::from([genesis[usize::from(id - 1)].identity.clone()]),
+            )
+        })
+        .collect();
+    for block in &round_one {
+        insert(&mut blocklace, block);
+    }
+    let a2 = create_mock_block(
+        1,
+        20,
+        round_one
+            .iter()
+            .map(|block| block.identity.clone())
+            .collect(),
+    );
+    insert(&mut blocklace, &a2);
+
+    let bonds: HashMap<NodeId, u64> = (1..=4).map(|id| (node(id), 100)).collect();
+    let whole_view_expected: HashSet<_> = [
+        a2.identity.clone(),
+        round_one[1].identity.clone(),
+        round_one[2].identity.clone(),
+        round_one[3].identity.clone(),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(select_predecessors(&blocklace, &bonds), whole_view_expected);
+    assert_eq!(
+        select_predecessors_strict(&blocklace, &bonds),
+        whole_view_expected
+    );
+
+    let prefix_expected: HashSet<_> = round_one
+        .iter()
+        .map(|block| block.identity.clone())
+        .collect();
+    assert_eq!(
+        select_predecessors_through_depth(&blocklace, &bonds, 1,),
+        prefix_expected
+    );
+}
+
+#[test]
+fn prefix_tip_selection_is_deterministic_with_multiple_creators() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+
+    let a1 = create_mock_block(1, 1, HashSet::new());
+    let a2 = create_mock_block(1, 2, HashSet::new());
+    let b1 = create_mock_block(2, 3, HashSet::new());
+    let b2 = create_mock_block(2, 4, HashSet::new());
+    let x = create_mock_block(
+        3,
+        5,
+        HashSet::from([a1.identity.clone(), b1.identity.clone()]),
+    );
+    let y = create_mock_block(4, 6, HashSet::from([a1.identity.clone()]));
+    let z = create_mock_block(5, 7, HashSet::from([b1.identity.clone()]));
+    let w = create_mock_block(
+        6,
+        8,
+        HashSet::from([a2.identity.clone(), b2.identity.clone()]),
+    );
+
+    let mut first = Blocklace::new();
+    for block in [&a1, &a2, &b1, &b2] {
+        insert(&mut first, block);
+    }
+    for block in [&x, &y, &z, &w] {
+        insert(&mut first, block);
+    }
+
+    let mut equivalent = Blocklace::new();
+    for block in [&b2, &b1, &a2, &a1] {
+        insert(&mut equivalent, block);
+    }
+    for block in [&w, &z, &y, &x] {
+        insert(&mut equivalent, block);
+    }
+
+    let bonds: HashMap<NodeId, u64> = (1..=6).map(|id| (node(id), 100)).collect();
+    let first_selected = select_predecessors_through_depth(&first, &bonds, 1);
+    let equivalent_selected = select_predecessors_through_depth(&equivalent, &bonds, 1);
+
+    assert_eq!(
+        first_selected,
+        HashSet::from([
+            x.identity.clone(),
+            y.identity.clone(),
+            z.identity.clone(),
+            w.identity.clone(),
+        ])
+    );
+    assert_eq!(first_selected, equivalent_selected);
+}
+
+#[test]
+fn completed_prefix_keeps_incomparable_tips_at_different_depths() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+
+    let a0 = create_mock_block(1, 1, HashSet::new());
+    let a1 = create_mock_block(1, 2, HashSet::from([a0.identity.clone()]));
+    let b0 = create_mock_block(2, 3, HashSet::new());
+    let b1 = create_mock_block(2, 4, HashSet::from([b0.identity.clone()]));
+    let a2 = create_mock_block(1, 5, HashSet::from([b1.identity.clone()]));
+    let mut blocklace = Blocklace::new();
+    for block in [&a0, &b0, &a1, &b1, &a2] {
+        insert(&mut blocklace, block);
+    }
+    let bonds = HashMap::from([(node(1), 100), (node(2), 100)]);
+
+    let selected = select_predecessors_through_depth(&blocklace, &bonds, 2);
+    assert_eq!(
+        selected,
+        HashSet::from([a1.identity.clone(), a2.identity.clone()])
+    );
+}
+
+#[test]
+fn completed_prefix_limits_equivocator_to_two_deterministic_tips() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+
+    let branches: Vec<_> = (1..=3)
+        .map(|marker| create_mock_block(1, marker, HashSet::new()))
+        .collect();
+    let honest = create_mock_block(2, 4, HashSet::new());
+    let bonds = HashMap::from([(node(1), 100), (node(2), 100)]);
+
+    for order in [[0, 1, 2], [2, 1, 0]] {
+        let mut blocklace = Blocklace::new();
+        for index in order {
+            insert(&mut blocklace, &branches[index]);
+        }
+        insert(&mut blocklace, &honest);
+        let selected = select_predecessors_through_depth(&blocklace, &bonds, 0);
+        assert_eq!(
+            selected,
+            HashSet::from([
+                branches[0].identity.clone(),
+                branches[1].identity.clone(),
+                honest.identity.clone(),
+            ])
+        );
+    }
+}
+
+#[test]
+fn unbonded_descendant_does_not_hide_authorized_prefix_tip() {
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+
+    let authorized = create_mock_block(1, 1, HashSet::new());
+    let unbonded = create_mock_block(9, 2, HashSet::from([authorized.identity.clone()]));
+    let mut blocklace = Blocklace::new();
+    insert(&mut blocklace, &authorized);
+    insert(&mut blocklace, &unbonded);
+
+    let selected =
+        select_predecessors_through_depth(&blocklace, &HashMap::from([(node(1), 100)]), 1);
+    assert_eq!(selected, HashSet::from([authorized.identity]));
+}
+
 /// Bonded validators with no blocks are absent from tips; unbonded validators'
 /// blocks are ignored even when present in the blocklace.
 #[test]
