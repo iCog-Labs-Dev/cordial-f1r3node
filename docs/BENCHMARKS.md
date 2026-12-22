@@ -114,8 +114,8 @@ and measures the production RSpace adapter. It is not a sustained-chain benchmar
 | adapter `startup_recovery` | 100/500-block imports; persisted future epochs with 30/90 retained blocks, sealed and later heads | Production mirror imports; LMDB window lookup; epoch file reopen/read/checksum validation, replay and installation |
 | adapter `lmdb_persistence` | 100/500 blocks at 256 bytes; separately signed 100-block recovery; three checkpoint cycles | Real per-block transactions, warm lookups, production sorting/recovery/startup, durable growth/cursor commits |
 | adapter `execution` | Opt-in 1/10 deploys | Real Rholang execution and post-state replay, including translation, signature checks and storage |
-| adapter `por_checkpoint` | Four validators, 36 signed blocks, first 16-block finalized checkpoint, 1/2 equivocators | Real finalized penalty authorization; authenticated penalty replay; v3 checkpoint reputation audit |
-| PoR `reputation` | 10/100 participants, four sparse incoming ratings each | Normalization, Liquid Rank and no-penalty transition replay; rating authentication is an upstream boundary |
+| adapter `por_checkpoint` | Four validators, 36 signed blocks, first 16-block finalized checkpoint, 1/2 equivocators | Signed rating authentication, finalized penalty authorization, penalty replay and v3 checkpoint reputation audit |
+| PoR `reputation` | 10/100 participants, sparse and dense ratings, uniform and skewed scores | Batch and matrix construction, normalization, Liquid Rank, replay, penalties, state updates and weight export |
 | app `event_processing` | 100/1,000 finalized events, four apps, every fifth rejected | Routing, duplicate checks, receipts, cursor and replay; local app counts bytes rather than implementing business logic |
 
 Large mode extends sizes in the shared fixtures; the exact numeric benchmark IDs
@@ -176,6 +176,55 @@ when the next wave is pending and extending it when a new leader is final.
 Boundary checks and epoch ordering are timed; graph construction and weight-table
 preparation are excluded. These fixtures have full participation under both weight
 tables; they do not cover a finality outcome that changes solely because of weights.
+
+### Proof of Reputation latency
+
+Run both targets from the repository root in Ubuntu/WSL. Remove `--smoke` from
+each command to collect Criterion measurements.
+
+```bash
+python3 scripts/benchmark.py --smoke --package cordial-por --bench reputation
+python3 scripts/benchmark.py --smoke --package cordial-f1r3node-adapter --bench por_checkpoint
+```
+
+The `por` cases use 10 participants in smoke mode, 10 and 100 by default, and
+also 1,000 with `--large`. In IDs such as `n100_k4_skewed`, `n` counts participants
+and `k` counts distinct raters per recipient. Each recipient gets four maximum
+scores (uniform) or one maximum and three minimum scores (skewed). The dense
+skewed case uses every other participant as a rater, capped at 100 participants
+to bound memory. Inputs arrive grouped by rater offset across recipients.
+These changed inputs and IDs require fresh baselines.
+
+All computation cases use the default PoR configuration, equal starting weights
+and 70-byte placeholder signatures. Setup checks canonical ordering, normalized
+scores, expected row sums and the blended, clamped reputation of every recipient.
+The first seven cases below report throughput in input ratings. State and weight
+cases report participants. Criterion's ordinary iteration loop includes dropping
+the returned result. The batched loops for batch construction and state updates
+exclude input cloning and final result disposal.
+
+| Case | Timed work and fixture |
+| --- | --- |
+| `rating_batch` | Validate, sort and reject duplicates in an owned vector of unsorted ratings. |
+| `rating_matrix` | Clone a prepared canonical batch, check rounds, sort and check for duplicate cells. |
+| `normalization` | Normalize scores per recipient from a prepared matrix. |
+| `liquid_rank` | Look up prior weights and compute contributions from a prepared normalized matrix. |
+| `transition_replay` | Replay from borrowed ratings through batching, matrix construction, normalization, rank, blend and clamp. No penalties or state mutation. |
+| `carry_forward_replay` | Replay skewed four-rater inputs with the last 10% of participants absent on both sides. Their prior weights must remain unchanged. |
+| `inactivity_replay` | Replay those same inputs with one missed round per absent participant, including event commitment, validation and 1% decay. The host supplies the events. |
+| `penalties/slash/{base,full}` | Select the penalty tier and calculate the surviving balance for 30/100 and 31/100 equivocating weight. Evidence verification and ejection are excluded. |
+| `penalties/inactivity_decay` | Calculate a single balance after one missed round. |
+| `apply_reputation_vector` | Apply the precomputed inactivity result to a fresh copy of round-zero state with one permanent ejection. Includes vector validation, ejection preservation and replacement of the old entries. |
+| `reputation_weights` | Build the active map from the updated state, omitting the ejected key. |
+| `authorized_validator_weights` | Project the updated state onto all participants, retaining the ejected validator with zero weight. |
+
+The adapter's `por_checkpoint/authenticate_ratings/<rating count>` uses the
+signed ratings from the four-validator checkpoint exchange with one offender.
+Each iteration calls `validate_checkpoint_signed_rating` on every record,
+including policy checks, canonical v2 payload encoding, Blake2b-256 hashing
+and Secp256k1 verification. Preflight accepts the original ratings and rejects
+a changed checkpoint hash. Finalization, signing, exchange, batch construction,
+penalty authorization and reputation computation are outside this timer.
 
 ### Coverage added by subsequent production changes
 
