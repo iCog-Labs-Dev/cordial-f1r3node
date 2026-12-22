@@ -52,13 +52,19 @@ Inbound vs outbound:
 
 Whole-view selection returns the visible live honest validator tips; Compatibility mode can also include maximal equivocator branches not yet covered by those tips. On a nonempty blocklace where no tips are available, the existing path aborts with `ProposeError::NoTips`.
 
-**Opt-in completed-round path**: `propose_at_completed_round` and its deterministic-time variant require an explicit `RoundCompletionConfig { n, f }` and a `PredecessorSelectionMode`. The caller must provide authoritative consensus values: `n` is the validator population and `f` is the maximum Byzantine-validator count. The proposer never infers them from bonds or `fault_tolerance_threshold`.
+**Opt-in completed-round path**: `propose_at_completed_round` and its deterministic-time variant require an explicit `RoundCompletionConfig { n, f }`. The caller must provide authoritative consensus values: `n` is the validator population and `f` is the maximum Byzantine-validator count. The proposer rejects `n < 3`, `3f >= n`, and a configured `n` that differs from the bond-map population; it never infers `f` from bonds or `fault_tolerance_threshold`. The host must also ensure the bond map is the authorized validator set used for this blocklace.
 
-The proposer calls `latest_cordial_round(blocklace, n, f)` and selects maximal predecessor tips within that completed depth's prefix B(d), using `select_predecessors_through_depth_with_mode`. Maximality is recalculated inside B(d). A later block can therefore not hide its ancestor's prefix-tip status. This differs from the existing whole-view selector, which calculates tips against every block currently visible.
+The proposer calls `latest_authorized_cordial_round` with the configured validator set and selects maximal predecessor tips within that completed depth's prefix B(d), using `select_predecessors_through_depth`. An unbonded creator cannot complete a proposal round. Maximality is recalculated inside B(d). A later block can therefore not hide its ancestor's prefix-tip status. This differs from the existing whole-view selector, which calculates tips against every block currently visible.
 
-**Modes**: Compatibility mode preserves branch coverage for equivocations known in B(d), using only eligible maximal prefix tips. Strict mode does not add equivocator branches directly and returns its core selection error if honest prefix tips do not acknowledge all prefix-known branches. The proposer propagates that error and does not fall back to whole-view selection.
+**Tip rule**: The completed-round path points to the authorized maximal tips in B(d), including visible equivocation branches, with Algorithm 1's limit of two direct tips per creator. When more than two tips exist for a creator, it chooses the two lowest block identities deterministically. After selection, it requires direct pointers from more than `(n + f) / 2` distinct creators before signing; this is the paper's `correct_block` threshold. This path has no strict/compatibility mode.
+
+The existing whole-view selector retains its separate compatibility and strict APIs for current consumers. Other core validation and ordering paths retain their existing equivocation policies; aligning those paths and enforcing the paper's receive-side `correct_block` rule are separate protocol work. Until then, this API implements the completed-round proposal rule, not the entire dissemination protocol.
 
 **Genesis and readiness**: On an empty blocklace, the completed-round path preserves genesis bootstrap: it proposes with no predecessors at block number `0` and `pre_state_hash = []`, without requiring a completed depth. For a nonempty blocklace with no completed round, it returns `CompletedRoundProposeError::NoCompletedRound` before execution, signing, or broadcasting. Callers can retry after the local view advances.
+
+**One proposal per depth**: The completed-round proposer rejects a second proposal at an already produced depth, including when its prior block is present in the supplied blocklace. If broadcast returns an error, the in-process proposer retains the signed block and retries broadcasting those exact bytes without re-execution or re-signing. Production wiring also requires a durable signed-proposal journal and recovery API before the first network send. That journal is outside this opt-in slice: the in-memory guard cannot resolve an uncertain broadcast followed by a crash before the block is mirrored.
+
+A proposer instance uses either the whole-view or completed-round API after its first signed block; switching paths on that instance returns an explicit error. This prevents a caller from bypassing the completed-round guard through the older API.
 
 **Production configuration**: This repository does not currently wire an authoritative integer `n` and `f` from a production host into `CordialProposer`. Host integration must supply those values from its authoritative consensus configuration before using the completed-round path.
 
@@ -146,13 +152,11 @@ There is no separate `CordialBlock` struct. A proposed block is:
 ## Usage sketch
 
 ```rust
-use std::collections::HashMap;
-use cordial_miners_core::blocklace::Blocklace;
 use cordial_miners_core::execution::{DeployPool, DeployPoolConfig, MockRuntime};
 use cordial_miners_core::types::NodeId;
 use cordial_f1r3node_adapter::proposer::{
     CordialProposer, DisseminationTipSelector, RecordingBroadcaster,
-    RuntimeExecutionEngine, Secp256k1BlockSigner,
+    RoundCompletionConfig, RuntimeExecutionEngine, Secp256k1BlockSigner,
 };
 
 let mut proposer = CordialProposer::new(
@@ -165,7 +169,11 @@ let mut proposer = CordialProposer::new(
     DeployPoolConfig::default(),
 );
 
-let block = proposer.propose(&blocklace, &deploy_pool)?;
+let block = proposer.propose_at_completed_round(
+    &blocklace,
+    &deploy_pool,
+    RoundCompletionConfig { n: 4, f: 1 },
+)?;
 ```
 
 ---
@@ -181,10 +189,10 @@ let block = proposer.propose(&blocklace, &deploy_pool)?;
 Run:
 
 ```bash
-cargo +nightly-2025-06-15 test -p cordial-f1r3node-adapter proposer
+cargo +nightly-2026-02-09 test -p cordial-f1r3node-adapter --test test_proposer
 ```
 
-Requires the workspace to resolve (sibling `f1r3node` checkout for adapter path dependencies).
+Requires the workspace to resolve (sibling `f1r3node-rust` checkout for adapter path dependencies).
 
 ---
 
