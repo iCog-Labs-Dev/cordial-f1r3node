@@ -268,42 +268,39 @@ fn assert_isolated_error(errors: &[InvalidBlock], expected: &IsolatedExpectation
     }
 }
 
-fn isolated_candidate(
+fn isolated_reject_candidate(
     check: &str,
     dag: &Blocklace,
-    bonds: &HashMap<NodeId, u64>,
     candidate: &Block,
     validators: usize,
-) -> (Block, Option<IsolatedExpectation>) {
-    let config = isolated_config(check);
-    assert!(validate_block(candidate, dag, bonds, &config).is_valid());
+) -> (Block, IsolatedExpectation) {
     let mut mutated = candidate.clone();
     match check {
-        "floor" => (mutated, None),
+        "floor" => panic!("floor has no reject case"),
         "hash_only" => {
             mutated.identity.content_hash[0] ^= 0xFF;
             (
                 mutated,
-                Some(IsolatedExpectation::InvalidContentHash {
+                IsolatedExpectation::InvalidContentHash {
                     expected: candidate.identity.content_hash,
                     actual: {
                         let mut value = candidate.identity.content_hash;
                         value[0] ^= 0xFF;
                         value
                     },
-                }),
+                },
             )
         }
         "signature_only" => {
             mutated.identity.signature = vec![0xFF];
-            (mutated, Some(IsolatedExpectation::InvalidSignature))
+            (mutated, IsolatedExpectation::InvalidSignature)
         }
         "sender_only" => {
             let unknown = NodeId(vec![0xEE; 33]);
             mutated.identity.creator = unknown.clone();
             (
                 mutated,
-                Some(IsolatedExpectation::UnknownSender { creator: unknown }),
+                IsolatedExpectation::UnknownSender { creator: unknown },
             )
         }
         "closure_only" => {
@@ -312,9 +309,9 @@ fn isolated_candidate(
             mutated.content.predecessors.insert(phantom.clone());
             (
                 mutated,
-                Some(IsolatedExpectation::MissingPredecessors {
+                IsolatedExpectation::MissingPredecessors {
                     missing: vec![phantom],
-                }),
+                },
             )
         }
         "chain_axiom_only" => {
@@ -330,7 +327,7 @@ fn isolated_candidate(
                 "fixture creator must be the first signing key"
             );
             let fork = support::signed_block(&key, u64::MAX, HashSet::new());
-            (fork, Some(IsolatedExpectation::Equivocation))
+            (fork, IsolatedExpectation::Equivocation)
         }
         "cordial_only" => {
             let tip = dag
@@ -342,13 +339,23 @@ fn isolated_candidate(
             mutated.identity.content_hash =
                 crypto::block_hash(&mutated.identity.creator, &mutated.content);
             let missing_tips = vec![tip.identity];
-            (
-                mutated,
-                Some(IsolatedExpectation::NotCordial { missing_tips }),
-            )
+            (mutated, IsolatedExpectation::NotCordial { missing_tips })
         }
         _ => unreachable!(),
     }
+}
+
+fn isolated_base(
+    cell: &OnceCell<(Blocklace, HashMap<NodeId, u64>, Block)>,
+    validators: usize,
+    count: usize,
+) -> &(Blocklace, HashMap<NodeId, u64>, Block) {
+    cell.get_or_init(|| {
+        eprintln!("fixture: block_validation/checks_isolated/base/v{validators}/{count}");
+        let (dag, bonds, candidate) = support::signed_dag_with(validators, count);
+        assert!(!candidate.identity.signature.is_empty());
+        (dag, bonds, candidate)
+    })
 }
 
 fn bench_isolated_checks(c: &mut Criterion) {
@@ -374,6 +381,7 @@ fn bench_isolated_checks(c: &mut Criterion) {
     for validators in validator_sets {
         for n in sizes.clone() {
             let count = support::history_len(n, validators);
+            let base = OnceCell::new();
             for check in [
                 "floor",
                 "hash_only",
@@ -383,34 +391,57 @@ fn bench_isolated_checks(c: &mut Criterion) {
                 "chain_axiom_only",
                 "cordial_only",
             ] {
-                let fixture = OnceCell::new();
-                let label = if validators == 4 {
+                let accept_label = if validators == 4 {
                     check.to_string()
                 } else {
                     format!("{check}/v{validators}")
                 };
-                group.bench_function(BenchmarkId::new(label, count), |b| {
-                    let (dag, bonds, candidate, _) = fixture.get_or_init(|| {
-                        eprintln!(
-                            "fixture: block_validation/checks_isolated/{check}/v{validators}/{count}"
-                        );
-                        let (dag, bonds, candidate) = support::signed_dag_with(validators, count);
-                        assert!(!candidate.identity.signature.is_empty());
-                        let config = isolated_config(check);
-                        assert!(validate_block(&candidate, &dag, &bonds, &config).is_valid());
-                        let (mutated, expected) =
-                            isolated_candidate(check, &dag, &bonds, &candidate, validators);
-                        if let Some(expected) = expected {
-                            let result = validate_block(&mutated, &dag, &bonds, &config);
-                            assert_isolated_error(result.errors(), &expected);
-                        } else {
-                            assert!(validate_block(&mutated, &dag, &bonds, &config).is_valid());
-                        }
-                        (dag, bonds, candidate, mutated)
-                    });
+                group.bench_function(BenchmarkId::new(accept_label, count), |b| {
+                    let (dag, bonds, candidate) = isolated_base(&base, validators, count);
+                    let config = isolated_config(check);
+                    assert!(
+                        validate_block(candidate, dag, bonds, &config).is_valid(),
+                        "accept fixture invalid for {check}"
+                    );
                     b.iter(|| {
                         validate_block(
                             black_box(candidate),
+                            black_box(dag),
+                            black_box(bonds),
+                            black_box(&isolated_config(check)),
+                        )
+                    });
+                });
+
+                let reject_in_mode = if support::smoke() {
+                    validators == 4 && n == sizes[0]
+                } else if support::large() {
+                    true
+                } else {
+                    validators == 4
+                };
+                if check == "floor" || !reject_in_mode {
+                    continue;
+                }
+                let reject_label = if validators == 4 {
+                    format!("{check}_reject")
+                } else {
+                    format!("{check}_reject/v{validators}")
+                };
+                group.bench_function(BenchmarkId::new(reject_label, count), |b| {
+                    let (dag, bonds, candidate) = isolated_base(&base, validators, count);
+                    let config = isolated_config(check);
+                    assert!(
+                        validate_block(candidate, dag, bonds, &config).is_valid(),
+                        "accept fixture invalid for {check}"
+                    );
+                    let (mutated, expected) =
+                        isolated_reject_candidate(check, dag, candidate, validators);
+                    let result = validate_block(&mutated, dag, bonds, &config);
+                    assert_isolated_error(result.errors(), &expected);
+                    b.iter(|| {
+                        validate_block(
+                            black_box(&mutated),
                             black_box(dag),
                             black_box(bonds),
                             black_box(&isolated_config(check)),

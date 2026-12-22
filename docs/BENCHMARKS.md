@@ -102,7 +102,7 @@ and measures the production RSpace adapter. It is not a sustained-chain benchmar
 
 | Target | Cases and default inputs | Measured work |
 | --- | --- | --- |
-| core `block_validation` | Four-validator histories of 16/32 blocks and ten-validator histories rounded to 20/40 blocks (8/16 smoke; 100/1,000/4,000 large); signed default/strict, signature-disabled comparison, raw hash/verify primitives, isolated checks, insertion variants, rejection scenarios and buffered retry | Production validation including Secp256k1 when enabled; raw crypto primitives; `Blocklace::insert` and `validated_insert` into fresh history; buffered retry after setup |
+| core `block_validation` | Four-validator histories of 16/32 blocks and ten-validator histories rounded to 20/40 blocks (8/16 smoke; 100/1,000/4,000 large); signed default/strict, signature-disabled comparison, raw hash/verify primitives, isolated accept/reject checks, insertion variants, rejection scenarios and buffered retry | Production validation including Secp256k1 when enabled; raw crypto primitives; `Blocklace::insert` and `validated_insert` into fresh history; buffered retry after setup |
 | core `ratification` | 1/3/10 waves; 4/10/50 validators; Uniform/Skewed/LongTail/Boundary weights; cold/warm ancestor index; approval, ratification, super-ratification, supermajority and outcome scenarios | Public approval, weighted/unweighted ratification, certificate and supermajority calls; weighted snapshot and memo construction included; index rebuild on cold runs |
 | core `leader_lookup` | Existing 1/3-wave uniform/skewed lookup plus 1/3/10 waves, 4/10/50 validators, LongTail/Boundary weights, unweighted baseline, per-wave/certificate, backward-scan and rejection scenarios; warm/cold index | Latest and per-wave weighted/unweighted leader lookup, certificates and backward scan; expected identities checked before timing |
 | core `tau_ordering` | 1/3/10 waves; 4/10/50 validators; cold/warm cache; new block, new finalized wave, retained-reference checkpoint, changed weights; pending/finalized future-only epochs; actual reclamation and subsequent finalized wave on 2/3 waves; sort 50/500 blocks; plus Uniform/Skewed/LongTail matrix, repeated suffix queries and first suffix call after DAG extension | Ordering after a change; weighted snapshot/memo construction; mutations, DAG rebuilds, suffix prefix/anchor and cache warming are setup |
@@ -209,7 +209,7 @@ Boundary under/over and dominant/negligible-stake scenarios.
 | Target / group | Workload and dimensions | Timed region | Setup and preflight | Scenario coverage |
 | --- | --- | --- | --- | --- |
 | `block_validation/primitives` | `block_hash` and Secp256k1 `verify` on a fixed 256-byte payload; independent of DAG size | One hash or signature verification | Key, payload, hash and signature construction; verification assertion | None |
-| `block_validation/checks_isolated` | Four-validator histories 16/32 and ten-validator histories 20/40 (8/16 smoke; 100/1,000/4,000 large); 4/10 validators (4 smoke); `floor`, `hash_only`, `signature_only`, `sender_only`, `closure_only`, `chain_axiom_only`, `cordial_only` | One `validate_block` call with only the named toggle enabled | Signed DAG, candidate and mutated candidate; exact matching `InvalidBlock` assertion; `floor` exercises mandatory identity-collision and missing-predecessor scans | Per-check rejection paths |
+| `block_validation/checks_isolated` | Four-validator histories 16/32 and ten-validator histories 20/40 (8/16 smoke; 100/1,000/4,000 large); 4/10 validators (4 smoke); accept cases `floor`, `hash_only`, `signature_only`, `sender_only`, `closure_only`, `chain_axiom_only`, `cordial_only` plus `_reject` cases for every check except `floor` (routine/smoke reject cases use 4 validators and the smallest smoke or routine histories; `--large` covers all sizes and validators) | One `validate_block` call on exactly the candidate asserted in preflight: the good candidate for accept cases, the mutated candidate for reject cases | Shared signed base DAG and candidate; accept cases assert validity on the timed candidate and reject cases assert the exact expected `InvalidBlock` variant on the timed mutated candidate; `floor` exercises only the mandatory identity-collision and missing-predecessor scans | Per-check acceptance and rejection paths |
 | `block_validation/insertion` | Four-validator histories 16/32 and ten-validator histories 20/40 (8/16 smoke; 100/1,000/4,000 large); 4/10 validators (4 smoke); raw `FixtureVerifier`, raw `Secp256k1Scheme`, validated graph-only (signature disabled) and existing validated signed insertion | One insertion into a freshly rebuilt history | History rebuild with `FixtureVerifier`, candidate preparation and preflight insertion assertion | None |
 | `block_validation/scenarios` | Four-validator histories 16/32 and ten-validator histories 20/40 (8/16 smoke; 100/1,000/4,000 large); 4/10 validators (4 smoke); missing parent, equivocation, hidden equivocation, unknown sender, invalid signature, invalid content hash | One `validate_block` call on a rejection fixture | Signed candidate/fork and DAG construction; exact production error assertions | Missing parent, equivocation (including hidden fork) and malformed-block rejection |
 | `block_validation/missing_parent_buffer` | Four-validator histories 16/32 and ten-validator histories 20/40 (8/16 smoke; 16/32/100/1,000 large); 4/10 validators (4 smoke); `retry_resolves`, `retry_still_missing`, `retry_rejects_equivocation` | One `PendingBlockBuffer::retry_buffered_blocks` call | Rebuild history, insert any arrived parent, buffer the candidate with known missing predecessors; preflight outcome assertion | Missing parent and equivocation after parent arrival |
@@ -238,7 +238,20 @@ untimed setup.
   `validate_block` call on a prepared DAG and a genuinely signed candidate.
   `checks_isolated` enables exactly one `ValidationConfig` toggle; `floor`
   disables all toggles and measures only the mandatory identity-collision and
-  missing-predecessor scans. `primitives` times only `crypto::block_hash` or
+  missing-predecessor scans. Each accept case times validation of the same good
+  candidate asserted valid in preflight, and each non-`floor` check also has a
+  `_reject` case whose preflight asserts the exact `InvalidBlock` variant on
+  the same mutated candidate passed to the timed closure. `validate_block`
+  collects errors without short-circuiting in order: content hash, signature
+  (skipped only for an empty signature), sender, closure (missing predecessors
+  are always computed; the error is emitted only when `check_closure` is
+  enabled), mandatory identity-collision, chain axiom (only when enabled and no
+  predecessors are missing; stops after the first conflicting block), and
+  cordiality (only when enabled and no predecessors are missing; can emit
+  `NotCordial` followed by `HiddenEquivocation`). Reject cases are limited to
+  4 validators and routine-mode sizes in routine mode, the smallest smoke
+  history in smoke mode, and all sizes and validators only in `--large`.
+  `primitives` times only `crypto::block_hash` or
   `crypto::verify` on a fixed 256-byte payload, independent of DAG size.
   `insertion` times one insertion into a freshly rebuilt history (history
   reconstruction is setup): `FixtureVerifier` exercises `Blocklace::insert`
