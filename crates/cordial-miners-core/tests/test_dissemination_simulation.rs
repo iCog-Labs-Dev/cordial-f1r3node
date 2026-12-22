@@ -298,8 +298,7 @@ fn finality_and_tau_converge_after_out_of_order_wave_delivery() {
 
 #[test]
 fn completed_prefix_selection_survives_delayed_depth_one_delivery_and_converges() {
-    use cordial_miners_core::consensus::PredecessorSelectionMode;
-    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth_with_mode;
+    use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
     use cordial_miners_core::consensus::round::{depth, latest_cordial_round};
 
     let mut bonds = HashMap::new();
@@ -357,13 +356,7 @@ fn completed_prefix_selection_survives_delayed_depth_one_delivery_and_converges(
         r1_v3.identity.clone(),
         r1_v4.identity.clone(),
     ]);
-    let selected_before_delay = select_predecessors_through_depth_with_mode(
-        &early_node.blocklace,
-        &bonds,
-        1,
-        PredecessorSelectionMode::Compatibility,
-    )
-    .expect("completed depth-1 prefix should be selectable");
+    let selected_before_delay = select_predecessors_through_depth(&early_node.blocklace, &bonds, 1);
     assert_eq!(selected_before_delay, expected_before_delay);
     assert!(!selected_before_delay.contains(&early_r2_v4.identity));
 
@@ -383,13 +376,7 @@ fn completed_prefix_selection_survives_delayed_depth_one_delivery_and_converges(
         r1_v3.identity.clone(),
         r1_v4.identity.clone(),
     ]);
-    let selected_after_delay = select_predecessors_through_depth_with_mode(
-        &early_node.blocklace,
-        &bonds,
-        1,
-        PredecessorSelectionMode::Compatibility,
-    )
-    .expect("completed depth-1 prefix should remain selectable after catch-up");
+    let selected_after_delay = select_predecessors_through_depth(&early_node.blocklace, &bonds, 1);
     assert_eq!(selected_after_delay, expected_after_delay);
     assert!(!selected_after_delay.contains(&early_r2_v4.identity));
 

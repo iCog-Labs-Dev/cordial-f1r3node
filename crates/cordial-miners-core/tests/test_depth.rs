@@ -2,7 +2,7 @@ use cordial_miners_core::blocklace::Blocklace;
 /// Test file to check the depth of the tree is correct after inserting nodes.
 use cordial_miners_core::consensus::round::{
     blocks_at_depth, compute_all_depths, depth, depth_prefix, depth_suffix, is_round_cordial,
-    latest_cordial_round, max_depth,
+    latest_authorized_cordial_round, latest_cordial_round, max_depth,
 };
 use cordial_miners_core::crypto::CryptoVerifier;
 use cordial_miners_core::{Block, BlockContent, BlockIdentity, NodeId};
@@ -337,6 +337,28 @@ fn test_latest_cordial_round() {
     let l2c = create_mock_block(2, 8, HashSet::from([l1c.identity.clone()]));
     insert(&mut b1, l2c.clone());
     assert_eq!(latest_cordial_round(&b1, 3, 1), Some(2));
+}
+
+#[test]
+fn authorized_round_ignores_unbonded_creators() {
+    let authorized: HashSet<_> = (1..=4).map(|id| NodeId(vec![id])).collect();
+    let mut blocklace = Blocklace::new();
+    for creator in [1, 2, 9] {
+        insert(
+            &mut blocklace,
+            create_mock_block(creator, creator, HashSet::new()),
+        );
+    }
+    assert_eq!(latest_cordial_round(&blocklace, 4, 1), Some(0));
+    assert_eq!(
+        latest_authorized_cordial_round(&blocklace, &authorized, 1),
+        None
+    );
+    insert(&mut blocklace, create_mock_block(3, 3, HashSet::new()));
+    assert_eq!(
+        latest_authorized_cordial_round(&blocklace, &authorized, 1),
+        Some(0)
+    );
 }
 
 #[test]
