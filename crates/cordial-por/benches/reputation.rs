@@ -157,10 +157,10 @@ fn bench_inactivity(
     assert_eq!(penalized.entries.len(), n);
     assert_eq!(carried.entries[active..], previous.values[active..]);
     assert_eq!(penalized.entries[..active], carried.entries[..active]);
-    for i in active..n {
+    for (i, entry) in penalized.entries.iter().enumerate().skip(active) {
         assert_eq!(
-            penalized.entries[i],
-            ReputationEntry::new(support::node(i), config.initial_reputation * 99 / 100)
+            entry,
+            &ReputationEntry::new(support::node(i), config.initial_reputation * 99 / 100)
         );
     }
 
