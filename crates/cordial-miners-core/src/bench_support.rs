@@ -309,7 +309,6 @@ pub fn witness_blocks(dag: &Blocklace, from_round: u64, to_round: u64) -> HashSe
         .collect()
 }
 
-/// Round a requested history length up to complete rounds for `validators`.
 pub fn history_len(count: usize, validators: usize) -> usize {
     assert!(validators > 0, "history length requires a validator");
     count.div_ceil(validators) * validators

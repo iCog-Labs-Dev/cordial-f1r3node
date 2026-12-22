@@ -1,25 +1,8 @@
-//! Block validation and insertion workloads over parameterized validator sets.
+//! Block validation, crypto primitives, isolated checks, insertion and buffered retry
+//! workloads over parameterized signed DAGs.
 //!
-//! Timing boundaries:
-//! - Key derivation, signing, fixture verification, DAG construction, and
-//!   per-case preflight checks are setup and never timed.
-//! - `validate_*` and `checks_isolated` time only `validate_block` against a
-//!   prepared DAG and candidate; the candidate signature is genuinely signed.
-//! - `primitives` time only `crypto::block_hash` or `crypto::verify` on a
-//!   fixed 256-byte payload, independent of DAG size.
-//! - `checks_isolated` enables exactly one `ValidationConfig` check per case;
-//!   `floor` disables all toggles and measures only the mandatory
-//!   identity-collision and missing-predecessor scans.
-//! - `insertion` times one insertion into a freshly rebuilt history per
-//!   iteration. History reconstruction is untimed setup. `FixtureVerifier`
-//!   exercises `Blocklace::insert` without cryptography (closure check and
-//!   commit only); `Secp256k1Scheme` adds signature verification. `Blocklace`
-//!   insertion does not run hash, sender, chain-axiom, or cordial checks.
-//! - `scenarios` time only `validate_block` on rejection fixtures; key
-//!   derivation, signing, DAG construction, and preflight assertions are setup.
-//! - `missing_parent_buffer` times only `retry_buffered_blocks`. Rebuilding the
-//!   fresh history, inserting any arrived parent, and buffering the candidate
-//!   are untimed setup.
+//! Fixture construction, signing, DAG rebuilds and preflight assertions are setup.
+//! Each timed region is one validation, crypto, insertion or buffered-retry call.
 use cordial_miners_core::Block;
 use cordial_miners_core::bench_support as support;
 use cordial_miners_core::blocklace::Blocklace;

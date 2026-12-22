@@ -2,24 +2,9 @@
 //! Mutation happens in setup: changing-state cases time the first ordering call
 //! after that change, excluding mutation, fixture construction and cache cloning.
 //!
-//! Timing boundaries for `tau_ordering/matrix`:
-//! - DAG construction, bond tables, expected orderings and suffix prefix/anchor
-//!   derivation are setup and never timed. Heavy fixtures are built lazily via
-//!   `OnceCell` so filtered-out cases do no setup.
-//! - `weighted_tau` and the unweighted `tau` baseline time only the public
-//!   ordering call on a prepared DAG.
-//! - `weighted_tau_with_cache` warm reuses an `OrderingCache` populated by an
-//!   untimed preflight call. Cold builds a fresh `OrderingCache` per iteration
-//!   with `iter_batched_ref`, so cache construction and destruction are untimed.
-//!   `cache state` here means `OrderingCache` cold/warm, not ancestor-index
-//!   state: the prepared `Blocklace` ancestor index is warmed by the untimed
-//!   preflight ordering calls, and cold cases rebuild only the `OrderingCache`.
-//! - `weighted_tau_suffix_with_cache` times the incremental ordering after one
-//!   new finalized wave, starting from a prefix computed on the previous wave.
-//!   Warm reuses a cache populated by one untimed suffix call; cold uses a fresh
-//!   cache per iteration.
-//! - Public weighted APIs include `WeightSnapshot::from_bonds` construction and
-//!   fresh memo allocation inside the timed region.
+//! Matrix DAGs, bonds, expected orderings, suffix prefix/anchor and cache
+//! warming are setup. Timed regions call one public ordering operation; cache
+//! state here means `OrderingCache` cold/warm.
 use cordial_miners_core::Block;
 use cordial_miners_core::bench_support::{self as support, Distribution};
 use cordial_miners_core::blocklace::Blocklace;

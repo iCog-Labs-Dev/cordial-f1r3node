@@ -1,25 +1,9 @@
 //! Non-ideal graph workloads. Fixture labels describe actual graph structure.
 //!
-//! Timing boundaries for the extended groups:
-//! - Graph construction, bond tables, expected orderings and preflight
-//!   assertions are setup and never timed. Fixtures are built lazily through
-//!   `OnceCell` so filtered-out cases do no setup.
-//! - `consensus_scenarios/matrix` times only the public `weighted_tau` call
-//!   (uncached) or `weighted_tau_with_cache` call. Warm runs reuse an
-//!   `OrderingCache` populated by one untimed cached call; cold runs build a
-//!   fresh cache per iteration with `iter_batched_ref`, so cache construction
-//!   and destruction are untimed.
-//! - `cache state` here means `OrderingCache` cold/warm, not ancestor-index
-//!   state. In `matrix`, the shared `Blocklace` ancestor index is warmed by
-//!   preflight ordering calls and cold cases rebuild only the `OrderingCache`.
-//!   In `pending_parent`, each timed iteration rebuilds a fresh `Blocklace` in
-//!   setup, so the first timed ordering call also builds that DAG's ancestor
-//!   index.
-//! - Weighted public APIs construct `WeightSnapshot::from_bonds` and fresh
-//!   memos inside the timed region.
-//! - `consensus_scenarios/pending_parent` treats parent arrival, buffered-block
-//!   retry, support insertion and fresh-cache creation as setup. The timed
-//!   region is the first cached ordering call after the missing parent arrives.
+//! Matrix fixtures, bonds, expected orderings and cache warming are setup.
+//! Each timed region is one ordering call; cached cold cases build a fresh
+//! `OrderingCache` per iteration and `pending_parent` builds the post-arrival
+//! DAG and cache in setup.
 use cordial_miners_core::Block;
 use cordial_miners_core::bench_support::{self as support, Distribution};
 use cordial_miners_core::blocklace::Blocklace;
@@ -245,9 +229,6 @@ fn scenario_data(scenario: &str, validators: usize, distribution: Distribution) 
             );
             let blocks = support::flatten(&layers);
             let bonds = support::weights(distribution, validators);
-            // In this three-round sparse shape only the leader block itself can
-            // contribute a weighted supermajority; other closures do not cover
-            // enough distinct stake to super-ratify the leader.
             let leader_only: HashSet<_> = HashSet::from([support::node(0)]);
             let expected_final = is_weighted_supermajority(&leader_only, &bonds);
             ScenarioData {
@@ -281,8 +262,6 @@ fn scenario_data(scenario: &str, validators: usize, distribution: Distribution) 
             let blocks = support::flatten(&layers);
             let bonds = support::weights(distribution, validators);
             let support_set: HashSet<_> = (0..supporters).map(support::node).collect();
-            // The same validator subset can clear the stake threshold under a
-            // concentrated distribution; assert the exact weighted decision.
             let expected_final = is_weighted_supermajority(&support_set, &bonds);
             ScenarioData {
                 blocks,

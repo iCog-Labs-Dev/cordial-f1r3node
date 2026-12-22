@@ -227,6 +227,77 @@ Boundary under/over and dominant/negligible-stake scenarios.
 | `consensus_scenarios/matrix` | Validators 4/10/50; three-round sparse, missing-leader, equivocation and insufficient-support graphs across Uniform/Skewed routine and smoke and LongTail large only, plus Boundary under/over two-thirds and dominant/negligible-stake equivocation; uncached/warm/cold ordering | One `weighted_tau` or `weighted_tau_with_cache` call; weighted snapshot and memo construction included | Scenario DAG, bonds, expected finality/emptiness, cached/uncached equality and topological checks; warming and cold cache creation untimed | Missing leader, insufficient support, equivocation and weight-sensitive boundary/stake variants |
 | `consensus_scenarios/pending_parent` | Validators 4/10/50; missing parent withheld, candidate buffered with `PendingBlockBuffer`, parent arrives and support blocks are inserted during setup | First `weighted_tau_with_cache` call after parent arrival, with a fresh `OrderingCache` | Buffered retry, parent/support insertion and cache creation; preflight checks pre-arrival ordering is a prefix of post-arrival ordering and cached equals uncached | Missing parent |
 
+#### Timing boundaries
+
+Heavy fixtures use `OnceCell` so filtered-out cases perform no setup. Unless
+stated otherwise below, key derivation, fixture construction, signing, graph
+construction, bond maps, expected decisions and preflight assertions are
+untimed setup.
+
+- `block_validation`: `validate_*` and `checks_isolated` time only one
+  `validate_block` call on a prepared DAG and a genuinely signed candidate.
+  `checks_isolated` enables exactly one `ValidationConfig` toggle; `floor`
+  disables all toggles and measures only the mandatory identity-collision and
+  missing-predecessor scans. `primitives` times only `crypto::block_hash` or
+  `crypto::verify` on a fixed 256-byte payload, independent of DAG size.
+  `insertion` times one insertion into a freshly rebuilt history (history
+  reconstruction is setup): `FixtureVerifier` exercises `Blocklace::insert`
+  without cryptography (closure check and commit only), `Secp256k1Scheme` adds
+  signature verification, and `Blocklace::insert` does not run hash, sender,
+  chain-axiom or cordial checks; `validated_insert` runs the configured checks
+  before insertion. `scenarios` times one `validate_block` on a prepared
+  rejection fixture. `missing_parent_buffer` times only
+  `retry_buffered_blocks`; rebuilding the fresh history, inserting any arrived
+  parent and buffering the candidate are setup.
+- `ratification`: every timed function is a direct call to a public consensus
+  API on a prepared DAG. Public weighted APIs construct
+  `WeightSnapshot::from_bonds` and a fresh memo on every call; that work is
+  included. Unweighted `ratifies` pays one `observe()` closure per ratifier,
+  and `approving_blocks` pays one `approves()` per block in the DAG. Cold
+  rebuilds a fresh `Blocklace` per iteration so the first call builds the
+  ancestor index; warm uses a prepared blocklace whose index was built by one
+  untimed `approves` call. Rebuilding is setup. `supermajority` includes
+  `WeightSnapshot` construction inside each call; `scenarios` time one
+  `weighted_super_ratifies` call on a prepared DAG.
+- `leader_lookup`: latest and weighted per-wave lookups time only the public
+  lookup on a prepared DAG. `leader_block_for_wave` is index-free and measured
+  warm only. Weighted per-wave lookups include ancestor-index construction on
+  cold runs and reuse the prepared index on warm runs. Cold rebuilds a fresh
+  `Blocklace` per iteration with `iter_batched_ref`; rebuilding and destruction
+  are setup. Warm uses the prepared DAG whose ancestor index was built by
+  preflight approval/finality calls. Weighted lookup APIs construct
+  `WeightSnapshot::from_bonds` and a fresh ratification memo on every call;
+  both are timed. `scan_depth` compares a full wave 0 followed by
+  insufficient-support tail waves (backward scan to wave 0) with a same-sized
+  fully supported DAG (early exit at the newest wave); `scenarios` uses
+  one-wave fixtures.
+- `tau_ordering/matrix`: `weighted_tau` and unweighted `tau` time only the
+  public ordering call on a prepared DAG. `weighted_tau_with_cache` warm reuses
+  an `OrderingCache` populated by an untimed preflight call; cold builds a
+  fresh `OrderingCache` per iteration with `iter_batched_ref`, so cache
+  construction and destruction are untimed. Cache state here means
+  `OrderingCache` cold/warm, not ancestor-index state: the prepared `Blocklace`
+  ancestor index is warmed by untimed preflight ordering calls and cold cases
+  rebuild only the `OrderingCache`. `weighted_tau_suffix_with_cache` times the
+  incremental ordering after one new finalized wave from a prefix computed on
+  the previous wave; warm reuses a cache populated by one untimed suffix call
+  and cold uses a fresh cache per iteration. Public weighted APIs include
+  `WeightSnapshot::from_bonds` construction and fresh memo allocation in the
+  timed region.
+- `consensus_scenarios/matrix`: times only the public `weighted_tau` call
+  (uncached) or `weighted_tau_with_cache` call. Warm reuses an `OrderingCache`
+  populated by one untimed cached call; cold builds a fresh cache per iteration
+  with `iter_batched_ref`, so construction and destruction are untimed. Cache
+  state here means `OrderingCache` cold/warm, not ancestor-index state: the
+  shared `Blocklace` ancestor index is warmed by preflight ordering calls and
+  cold cases rebuild only the `OrderingCache`. `pending_parent` rebuilds a
+  fresh `Blocklace` per timed iteration in setup, so the first timed ordering
+  call also builds that DAG's ancestor index; parent arrival, buffered-block
+  retry, support insertion and fresh-cache creation are setup, and the timed
+  region is the first cached ordering call after the missing parent arrives.
+  Weighted public APIs construct `WeightSnapshot::from_bonds` and fresh memos
+  inside the timed region.
+
 `Blocklace::insert` runs the injected verifier and closure check, but does not run
 hash, sender, chain-axiom or cordial validation. The insertion group therefore
 separates pure graph insertion (`FixtureVerifier`) from graph insertion plus

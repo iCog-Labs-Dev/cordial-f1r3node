@@ -1,24 +1,8 @@
 //! Final-leader lookup workloads over parameterized DAGs, validator sets,
-//! weight distributions, and ancestor-index cache states.
+//! weights and ancestor-index cache states.
 //!
-//! Timing boundaries:
-//! - DAG construction, bond maps, structural expectations, and preflight
-//!   assertions are setup and never timed. Fixtures are built lazily via
-//!   `OnceCell` so filtered-out cases do no setup.
-//! - `latest_weighted_final_leader`, `latest_final_leader`, and the weighted
-//!   per-wave predicates time only the public lookup call on a prepared DAG.
-//! - `leader_block_for_wave` is index-free and is measured warm only. The
-//!   weighted per-wave lookups include ancestor-index construction on `cold`
-//!   runs and reuse the prepared index on `warm` runs.
-//! - `cold` rebuilds a fresh `Blocklace` per iteration with `iter_batched_ref`;
-//!   rebuilding and destruction are untimed. `warm` uses the prepared DAG whose
-//!   ancestor index was built by preflight approval/finality calls.
-//! - Weighted lookup APIs construct `WeightSnapshot::from_bonds` and a fresh
-//!   ratification memo on every public call; both are included in the timed
-//!   region.
-//! - `scan_depth` compares a full wave 0 followed by insufficient-support tail
-//!   waves (backward scan to wave 0) against a same-sized fully supported DAG
-//!   (early exit at the newest wave). `scenarios` uses one-wave fixtures.
+//! Fixture construction, bond maps and preflight assertions are setup; cold
+//! cases rebuild the DAG in setup. Timed regions call one public lookup.
 use cordial_miners_core::Block;
 use cordial_miners_core::bench_support::{self as support, Distribution};
 use cordial_miners_core::blocklace::Blocklace;
@@ -220,8 +204,6 @@ fn wave_fixture(validators: usize, waves: usize, wave: usize) -> LookupFixture {
 }
 
 fn support_tail_layers(validators: usize, supporters: usize, tail_waves: usize) -> Vec<Vec<Block>> {
-    // Mirrors rounds_insufficient_support while connecting the first tail
-    // layer to wave 0's full final layer.
     let mut layers = support::rounds(validators, 3);
     let mut previous = layers.last().expect("wave 0 layers").clone();
     for round in 3..(tail_waves + 1) * 3 {

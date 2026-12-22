@@ -1,21 +1,8 @@
-//! Isolated approval, ratification, super-ratification, and supermajority
-//! workloads.
+//! Approval, ratification, super-ratification, supermajority and outcome
+//! workloads over prepared DAGs.
 //!
-//! Timing boundaries:
-//! - DAGs, witness sets, bond maps, and preflight assertions are setup and
-//!   never timed. Fixtures are built lazily per
-//!   `(validators, waves, distribution)` via `OnceCell`.
-//! - Every timed function is a direct call to a public consensus API on a
-//!   prepared DAG. Public weighted APIs construct `WeightSnapshot::from_bonds`
-//!   and a fresh memo on every call; that work is deliberately included.
-//! - Unweighted `ratifies` pays one `observe()` closure per ratifier, and
-//!   `approving_blocks` pays one `approves()` per block in the DAG.
-//! - `cold` rebuilds a fresh `Blocklace` per iteration so the first call builds
-//!   the ancestor index; `warm` uses a prepared blocklace whose index was built
-//!   by one untimed `approves` call. Rebuilding is untimed setup.
-//! - `supermajority` includes `WeightSnapshot` construction inside each call.
-//! - `scenarios` time one `weighted_super_ratifies` call on a prepared DAG;
-//!   scenario construction, bond maps, and preflight assertions are setup.
+//! DAGs, witness sets, bonds and preflight checks are setup; cold cases rebuild
+//! the DAG in setup. Timed regions call one public consensus API.
 use cordial_miners_core::Block;
 use cordial_miners_core::bench_support::{self as support, Distribution};
 use cordial_miners_core::blocklace::Blocklace;
@@ -338,8 +325,6 @@ fn bench_equiv_warm_cold<F, G>(
 }
 
 fn bench_approval(c: &mut Criterion) {
-    // Approval group: direct `approves`, `approving_blocks`, and weighted
-    // creator queries, with the ancestor index warm or rebuilt per iteration.
     let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
     let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
 
@@ -476,8 +461,6 @@ fn bench_approval(c: &mut Criterion) {
 }
 
 fn bench_ratification(c: &mut Criterion) {
-    // Ratification group: round-2 positive and round-1 negative ratifiers for
-    // unweighted, weighted, and certificate-returning public APIs.
     let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
     let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
 
@@ -626,8 +609,6 @@ fn bench_ratification(c: &mut Criterion) {
 }
 
 fn bench_super_ratification(c: &mut Criterion) {
-    // Super-ratification group: the wave-0 witness set is prepared outside the
-    // timed call; weighted APIs include snapshot and memo construction.
     let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
     let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
 
@@ -742,8 +723,6 @@ fn bench_super_ratification(c: &mut Criterion) {
 }
 
 fn bench_supermajority(c: &mut Criterion) {
-    // Supermajority microbenchmark: `is_weighted_supermajority` rebuilds its
-    // `WeightSnapshot` inside every timed call.
     let mut group = c.benchmark_group("ratification/supermajority");
     for validators in support::sizes(&[4, 10], &[4, 10, 50]) {
         configure_timing(&mut group, validators > 10);
@@ -1043,8 +1022,6 @@ fn make_scenario(case: &str, validators: usize) -> ScenarioFixture {
 }
 
 fn bench_scenarios(c: &mut Criterion) {
-    // Outcome scenarios: each fixture is verified before timing; the timed
-    // region is one `weighted_super_ratifies` call on the prepared DAG.
     let mut group = c.benchmark_group("ratification/scenarios");
     for validators in support::sizes(&[4, 10], &[4, 10, 50]) {
         configure_timing(&mut group, validators > 10);
