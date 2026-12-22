@@ -14,6 +14,8 @@ import sys
 import time
 import uuid
 
+from benchmark_report import add_shared_criterion_entries, generate_report
+
 ROOT = Path(__file__).resolve().parent.parent
 HOST_DEPENDENCY = ROOT.parent / "f1r3node-rust"
 PACKAGES = [
@@ -59,6 +61,19 @@ def provenance():
             "RUSTUP_TOOLCHAIN",
             "RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_TARGET_DIR",
         ]},
+        "github_actions": {
+            key: os.environ[source] for key, source in [
+                ("server_url", "GITHUB_SERVER_URL"),
+                ("repository", "GITHUB_REPOSITORY"),
+                ("run_id", "GITHUB_RUN_ID"),
+                ("run_attempt", "GITHUB_RUN_ATTEMPT"),
+                ("job", "GITHUB_JOB"),
+                ("workflow", "GITHUB_WORKFLOW"),
+                ("runner_name", "RUNNER_NAME"),
+                ("runner_os", "RUNNER_OS"),
+                ("runner_arch", "RUNNER_ARCH"),
+            ] if os.environ.get(source)
+        },
     }
 
 def utc_now():
@@ -106,6 +121,54 @@ def benchmark_targets(packages, selected=None):
     return targets
 
 
+def comparison_baseline(extra):
+    for index, argument in enumerate(extra):
+        if argument in ("--baseline", "--baseline-lenient", "-b"):
+            return extra[index + 1] if index + 1 < len(extra) else None
+        for option in ("--baseline=", "--baseline-lenient="):
+            if argument.startswith(option):
+                return argument[len(option):] or None
+        if argument.startswith("-b") and argument != "-b":
+            return argument[2:].lstrip("=") or None
+    return None
+
+
+def seed_criterion_baseline(source, destination, baseline):
+    if not baseline or not source.is_dir():
+        return
+    for benchmark_file in source.rglob("benchmark.json"):
+        baseline_dir = benchmark_file.parent
+        if baseline_dir.name != baseline:
+            continue
+        target_dir = destination / baseline_dir.relative_to(source)
+        target_dir.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(baseline_dir, target_dir)
+
+
+def merge_criterion_tree(source, destination):
+    if not source.is_dir():
+        return
+    index_relative = Path("report") / "index.html"
+    preserve_shared_index = (destination / index_relative).is_file()
+    for source_path in source.rglob("*"):
+        relative = source_path.relative_to(source)
+        if preserve_shared_index and relative == index_relative:
+            continue
+        target_path = destination / relative
+        if source_path.is_dir():
+            target_path.mkdir(parents=True, exist_ok=True)
+        else:
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source_path, target_path)
+    if preserve_shared_index:
+        add_shared_criterion_entries(source, destination)
+
+
+def cargo_target_directory():
+    target = Path(os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")))
+    return target if target.is_absolute() else ROOT / target
+
+
 def stop_process_tree(process):
     # Cargo launches benchmark executables. Stopping Cargo alone can orphan them.
     if os.name == "posix":
@@ -147,9 +210,12 @@ def run_target(package, bench, extra, output, manifest, metadata):
     process = None
     try:
         with log_path.open("w", buffering=1) as log:
+            child_environment = os.environ.copy()
+            child_environment["CRITERION_HOME"] = str(output / "criterion")
             process = subprocess.Popen(
                 command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, bufsize=1, start_new_session=(os.name == "posix"),
+                env=child_environment,
             )
             for line in process.stdout:
                 print(line, end="", flush=True)
@@ -202,8 +268,17 @@ def main():
         print("Smoke mode: reduced fixtures; no warmup, sampling or Criterion reports.",
               flush=True)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    output = args.output or ROOT / "target" / "benchmark-runs" / (stamp + "-" + uuid.uuid4().hex[:8])
+    output = args.output or (
+        ROOT / "target" / "benchmark-runs" / (stamp + "-" + uuid.uuid4().hex[:8])
+    )
+    output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
+    criterion_output = output / "criterion"
+    target_reports = cargo_target_directory() / "criterion"
+    if not smoke:
+        seed_criterion_baseline(
+            target_reports, criterion_output, comparison_baseline(extra),
+        )
     metadata = provenance()
     metadata["configuration"] = {
         "packages": packages, "bench": args.bench, "large": args.large,
@@ -237,26 +312,21 @@ def main():
     finally:
         try:
             if smoke:
-                # --test produces no statistics. Copying old reports is misleading
-                # and can make a smoke check slow when the report tree is large.
                 metadata["report_note"] = (
-                    "Smoke check only; no Criterion reports generated or archived."
+                    "Smoke check only; no Criterion measurements were generated."
                 )
             else:
-                target = Path(os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")))
-                if not target.is_absolute():
-                    target = ROOT / target
-                reports = target / "criterion"
-                if reports.exists():
-                    shutil.copytree(reports, output / "criterion")
+                merge_criterion_tree(criterion_output, target_reports)
                 metadata["report_note"] = (
-                    "Criterion tree includes retained baselines and may contain older cases. "
-                    "Use this run's logs/configuration to identify executed cases."
+                    "This report uses the run-scoped Criterion tree. The shared target "
+                    "Criterion directory may retain older cases."
                 )
         finally:
             metadata["finished_at_utc"] = utc_now()
             save_metadata(manifest, metadata)
             print("Results:", output, flush=True)
+            report = generate_report(output)
+            print("HTML report:", report, flush=True)
     return status
 
 

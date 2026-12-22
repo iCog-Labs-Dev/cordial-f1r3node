@@ -32,6 +32,23 @@ class DependencyProvenance(unittest.TestCase):
         self.assertEqual(result["exit_code"], 127)
         self.assertIn("missing checkout", result["output"])
 
+    def test_records_github_runner_metadata_for_html_report(self):
+        variables = {
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_REPOSITORY": "example/project",
+            "GITHUB_RUN_ID": "12345",
+            "GITHUB_JOB": "bench-core",
+            "RUNNER_OS": "Linux",
+            "RUNNER_ARCH": "X64",
+        }
+        with patch.dict(os.environ, variables), \
+                patch.object(benchmark, "capture", return_value={"exit_code": 0, "output": ""}):
+            result = benchmark.provenance()
+        self.assertEqual(result["github_actions"]["server_url"], "https://github.com")
+        self.assertEqual(result["github_actions"]["repository"], "example/project")
+        self.assertEqual(result["github_actions"]["run_id"], "12345")
+        self.assertEqual(result["github_actions"]["runner_os"], "Linux")
+
 
 class SmokeOptions(unittest.TestCase):
     def test_explicit_and_legacy_modes_keep_filters_and_one_test_flag(self):
@@ -48,6 +65,21 @@ class SmokeOptions(unittest.TestCase):
         extra, smoke = benchmark.criterion_options(["--", "--baseline", "saved"])
         self.assertFalse(smoke)
         self.assertEqual(extra, ["--baseline", "saved"])
+
+    def test_comparison_baseline_accepts_criterion_argument_forms(self):
+        for arguments, expected in [
+            (["--baseline", "saved"], "saved"),
+            (["--baseline-lenient", "saved"], "saved"),
+            (["-b", "saved"], "saved"),
+            (["--baseline=saved"], "saved"),
+            (["--baseline-lenient=saved"], "saved"),
+            (["-bsaved"], "saved"),
+            (["-b=saved"], "saved"),
+            (["--baseline="], None),
+            ([], None),
+        ]:
+            with self.subTest(arguments=arguments):
+                self.assertEqual(benchmark.comparison_baseline(arguments), expected)
 
     def test_target_discovery_excludes_library_and_binary_harnesses(self):
         workspace = {
@@ -90,13 +122,38 @@ class ProgressAndInterruption(unittest.TestCase):
 
             process.stdout = MagicMock()
             process.stdout.__iter__.side_effect = lines
-            with patch.object(benchmark.subprocess, "Popen", return_value=process), contextlib.redirect_stdout(io.StringIO()):
+            with patch.object(benchmark.subprocess, "Popen", return_value=process) as popen, \
+                    contextlib.redirect_stdout(io.StringIO()):
                 code = benchmark.run_target(
                     "cordial-miners-core", "block_validation", ["--test"],
                     output, manifest, metadata,
                 )
             self.assertEqual(code, 0)
+            self.assertEqual(
+                popen.call_args.kwargs["env"]["CRITERION_HOME"],
+                str(output / "criterion"),
+            )
             self.assertEqual(json.loads(manifest.read_text())["runs"][0]["status"], "passed")
+
+    def test_nonzero_benchmark_exit_is_recorded_as_failed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            manifest = output / "metadata.json"
+            metadata = {"runs": []}
+            process = Mock(returncode=7)
+            process.wait.return_value = 7
+            process.stdout = MagicMock()
+            process.stdout.__iter__.return_value = iter([])
+            with patch.object(benchmark.subprocess, "Popen", return_value=process), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                code = benchmark.run_target(
+                    "cordial-miners-core", "block_validation", [],
+                    output, manifest, metadata,
+                )
+            self.assertEqual(code, 7)
+            record = json.loads(manifest.read_text())["runs"][0]
+            self.assertEqual(record["status"], "failed")
+            self.assertEqual(record["exit_code"], 7)
 
     def test_interrupt_stops_children_and_records_partial_run(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -136,14 +193,75 @@ class ProgressAndInterruption(unittest.TestCase):
                     patch.object(benchmark, "provenance", return_value={}), \
                     patch.object(benchmark, "benchmark_targets", return_value=[("cordial-miners-core", "deploy_pool")]), \
                     patch.object(benchmark, "run_target", return_value=0), \
-                    patch.object(benchmark.shutil, "copytree") as copy, \
+                    patch.object(benchmark, "merge_criterion_tree") as merge, \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(benchmark.main(), 0)
-            copy.assert_not_called()
+            merge.assert_not_called()
             metadata = json.loads((output / "metadata.json").read_text())
             self.assertTrue(metadata["configuration"]["smoke"])
             self.assertEqual(metadata["status"], "passed")
             self.assertFalse((output / "criterion").exists())
+            self.assertTrue((output / "report.html").is_file())
+
+    def test_report_contains_only_this_run_criterion_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "run"
+            target = root / "target"
+            stale_case = target / "criterion" / "stale" / "case" / "base"
+            stale_case.mkdir(parents=True)
+            (stale_case / "benchmark.json").write_text(
+                json.dumps({"full_id": "stale/benchmark"}), encoding="utf-8"
+            )
+
+            def run_target(package, bench, extra, run_dir, manifest, run_metadata):
+                case = run_dir / "criterion" / "current" / "case" / "new"
+                case.mkdir(parents=True)
+                (case / "benchmark.json").write_text(
+                    json.dumps({"full_id": "current/benchmark"}), encoding="utf-8"
+                )
+                (case / "estimates.json").write_text(
+                    json.dumps({
+                        "mean": {
+                            "point_estimate": 250,
+                            "confidence_interval": {
+                                "confidence_level": 0.95,
+                                "lower_bound": 200,
+                                "upper_bound": 300,
+                            },
+                        },
+                    }),
+                    encoding="utf-8",
+                )
+                (run_dir / f"{package}-{bench}.log").write_text("ok", encoding="utf-8")
+                run_metadata["runs"].append({
+                    "package": package,
+                    "bench": bench,
+                    "status": "passed",
+                    "log": f"{package}-{bench}.log",
+                })
+                benchmark.save_metadata(manifest, run_metadata)
+                return 0
+
+            arguments = [
+                "benchmark.py", "--package", "cordial-miners-core",
+                "--bench", "block_validation", "--output", str(output),
+            ]
+            with patch.object(sys, "argv", arguments), \
+                    patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}, clear=True), \
+                    patch.object(benchmark, "provenance", return_value={}), \
+                    patch.object(benchmark, "benchmark_targets", return_value=[
+                        ("cordial-miners-core", "block_validation"),
+                    ]), \
+                    patch.object(benchmark, "run_target", side_effect=run_target), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(benchmark.main(), 0)
+
+            report = (output / "report.html").read_text(encoding="utf-8")
+            self.assertIn("current/benchmark", report)
+            self.assertNotIn("stale/benchmark", report)
+            self.assertTrue((target / "criterion" / "stale" / "case" / "base" / "benchmark.json").is_file())
+            self.assertTrue((target / "criterion" / "current" / "case" / "new" / "benchmark.json").is_file())
 
 
 if __name__ == "__main__":
