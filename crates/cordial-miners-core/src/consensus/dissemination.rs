@@ -37,7 +37,7 @@ use crate::Block;
 use crate::blocklace::Blocklace;
 use crate::consensus::cordiality::all_equivocations;
 use crate::consensus::fork_choice::collect_validator_tips;
-use crate::consensus::round::{depth, depth_prefix};
+use crate::consensus::round::depth_prefix;
 use crate::consensus::validation::{InvalidBlock, ValidationConfig, validated_insert};
 use crate::types::{BlockContent, BlockIdentity, NodeId};
 
@@ -176,51 +176,28 @@ pub fn select_predecessors_with_mode(
     predecessors
 }
 
-/// Select maximal predecessors from the depth-`d` prefix, using the requested
-/// equivocation policy.
+/// Select maximal predecessors from the depth-`d` prefix.
 ///
-/// Unlike [`select_predecessors_with_mode`], this evaluates both maximality and
-/// equivocation using only blocks in `B(d)`. A suffix block therefore cannot
-/// hide a prefix tip or make a prefix creator appear equivocating. In strict
-/// mode, an error is returned if any prefix-known equivocation branch is not
-/// already transitively covered by the selected honest tips.
+/// Unlike [`select_predecessors_with_mode`], this evaluates maximality using
+/// only blocks in `B(d)`. A suffix block therefore cannot hide a prefix tip.
+/// Algorithm 1 points to the prefix tips, at most two per creator. When more
+/// than two are present, this implementation chooses the
+/// lowest block identities so equivalent views make the same choice.
 ///
 /// This function intentionally does not apply an acknowledgement-count
 /// threshold; readiness is a separate concern.
-pub fn select_predecessors_through_depth_with_mode(
+pub fn select_predecessors_through_depth(
     blocklace: &Blocklace,
     bonds: &HashMap<NodeId, u64>,
     d: u64,
-    mode: PredecessorSelectionMode,
-) -> Result<HashSet<BlockIdentity>, ProposalError> {
+) -> HashSet<BlockIdentity> {
     let prefix = depth_prefix(blocklace, d);
-    let prefix_ids: HashSet<BlockIdentity> =
-        prefix.iter().map(|block| block.identity.clone()).collect();
-
-    if prefix_ids.is_empty() {
-        return Ok(HashSet::new());
-    }
-
-    // Classify equivocators from blocks at the same creator and depth in this
-    // prefix. Do not use all_equivocations(blocklace): suffix evidence must not
-    // change the classification for B(d).
-    let mut blocks_by_creator_and_depth: HashMap<(NodeId, u64), Vec<BlockIdentity>> =
-        HashMap::new();
-    for block in &prefix {
-        if let Some(block_depth) = depth(blocklace, &block.identity) {
-            blocks_by_creator_and_depth
-                .entry((block.identity.creator.clone(), block_depth))
-                .or_default()
-                .push(block.identity.clone());
-        }
-    }
-    let mut equivocations: HashMap<NodeId, HashSet<BlockIdentity>> = HashMap::new();
-    for ((creator, _), branches) in blocks_by_creator_and_depth {
-        if branches.len() >= 2 {
-            equivocations.entry(creator).or_default().extend(branches);
-        }
-    }
-    let equivocators: HashSet<NodeId> = equivocations.keys().cloned().collect();
+    let prefix_ids: HashSet<BlockIdentity> = prefix
+        .iter()
+        .map(|block| &block.identity)
+        .filter(|id| bonds.contains_key(&id.creator))
+        .cloned()
+        .collect();
 
     // A prefix tip is maximal relative to B(d), not relative to the full DAG.
     let mut observed_by_another_prefix_block = HashSet::new();
@@ -231,59 +208,21 @@ pub fn select_predecessors_through_depth_with_mode(
             }
         }
     }
-    let maximal_prefix_tips: HashSet<BlockIdentity> = prefix_ids
-        .difference(&observed_by_another_prefix_block)
-        .cloned()
-        .collect();
-
-    let mut predecessors: HashSet<BlockIdentity> = maximal_prefix_tips
-        .iter()
-        .filter(|tip| bonds.contains_key(&tip.creator) && !equivocators.contains(&tip.creator))
-        .cloned()
-        .collect();
-    let observed: HashSet<BlockIdentity> = predecessors
-        .iter()
-        .flat_map(|tip| blocklace.observe(tip))
-        .collect();
-
-    match mode {
-        PredecessorSelectionMode::Strict => {
-            let mut missing: Vec<BlockIdentity> = equivocations
-                .values()
-                .flat_map(|branches| branches.iter())
-                .filter(|branch| !observed.contains(*branch))
-                .cloned()
-                .collect();
-            missing.sort();
-            missing.dedup();
-            if !missing.is_empty() {
-                return Err(ProposalError::InsufficientEquivocationAcknowledgement { missing });
-            }
-        }
-        PredecessorSelectionMode::Compatibility => {
-            // Preserve compatibility's branch-coverage behavior, but add only
-            // maximal prefix tips whose closure carries a branch not already
-            // covered by the honest-tip closure. Keep this set fixed so hash
-            // iteration order cannot change the selected predecessors.
-            let uncovered_branches: HashSet<BlockIdentity> = equivocations
-                .values()
-                .flat_map(|branches| branches.iter())
-                .filter(|branch| !observed.contains(*branch))
-                .cloned()
-                .collect();
-            for tip in &maximal_prefix_tips {
-                let closure = blocklace.observe(tip);
-                if uncovered_branches
-                    .iter()
-                    .any(|branch| closure.contains(branch))
-                {
-                    predecessors.insert(tip.clone());
-                }
-            }
-        }
+    // Algorithm 1 limits direct pointers to two tips per miner.
+    let mut by_creator: HashMap<NodeId, Vec<BlockIdentity>> = HashMap::new();
+    for predecessor in prefix_ids.difference(&observed_by_another_prefix_block) {
+        by_creator
+            .entry(predecessor.creator.clone())
+            .or_default()
+            .push(predecessor.clone());
     }
-
-    Ok(predecessors)
+    by_creator
+        .into_values()
+        .flat_map(|mut tips| {
+            tips.sort();
+            tips.into_iter().take(2)
+        })
+        .collect()
 }
 
 /// Select predecessors for a newly created block (compatibility mode).
