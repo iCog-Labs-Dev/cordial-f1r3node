@@ -105,7 +105,7 @@ and measures the production RSpace adapter. It is not a sustained-chain benchmar
 | core `block_validation` | Four-validator histories of 16/32 blocks and ten-validator histories rounded to 20/40 blocks (8/16 smoke; 100/1,000/4,000 large); signed default/strict, signature-disabled comparison, raw hash/verify primitives, isolated checks, insertion variants, rejection scenarios and buffered retry | Production validation including Secp256k1 when enabled; raw crypto primitives; `Blocklace::insert` and `validated_insert` into fresh history; buffered retry after setup |
 | core `ratification` | 1/3/10 waves; 4/10/50 validators; Uniform/Skewed/LongTail/Boundary weights; cold/warm ancestor index; approval, ratification, super-ratification, supermajority and outcome scenarios | Public approval, weighted/unweighted ratification, certificate and supermajority calls; weighted snapshot and memo construction included; index rebuild on cold runs |
 | core `leader_lookup` | Existing 1/3-wave uniform/skewed lookup plus 1/3/10 waves, 4/10/50 validators, LongTail/Boundary weights, unweighted baseline, per-wave/certificate, backward-scan and rejection scenarios; warm/cold index | Latest and per-wave weighted/unweighted leader lookup, certificates and backward scan; expected identities checked before timing |
-| core `tau_ordering` | 1/3/10 waves; 4/10/50 validators; cold/warm cache; new block, new finalized wave, retained-reference checkpoint, changed weights; pending/finalized future-only epochs; actual reclamation and subsequent finalized wave on 2/3 waves; sort 50/500 blocks; plus Uniform/Skewed/LongTail matrix and suffix ordering | Ordering after a change; weighted snapshot/memo construction; mutations, suffix setup and cache warming are setup |
+| core `tau_ordering` | 1/3/10 waves; 4/10/50 validators; cold/warm cache; new block, new finalized wave, retained-reference checkpoint, changed weights; pending/finalized future-only epochs; actual reclamation and subsequent finalized wave on 2/3 waves; sort 50/500 blocks; plus Uniform/Skewed/LongTail matrix, repeated suffix queries and first suffix call after DAG extension | Ordering after a change; weighted snapshot/memo construction; mutations, DAG rebuilds, suffix prefix/anchor and cache warming are setup |
 | core `height_bootstrap` | 100/1,000 blocks, strict or retained window | Actual Blocklace ingestion; canonical content preserved; no benchmark-local mirror or sort |
 | core `dag_traversal` | 100/1,000 deep; 4/10/50 validators across exactly 11 layers | Inclusive ancestry, reachability and closure |
 | core `proposer_selection` | 4/20/100 validators, five layers | Predecessor selection and BlockContent assembly; payload clone included, hashing/signing excluded |
@@ -223,7 +223,7 @@ Boundary under/over and dominant/negligible-stake scenarios.
 | `leader_lookup/by_wave` | Waves 1/3/10; validators 4/10/50; first and last wave; warm/cold index (index-free `leader_block_for_wave` warm only) | One `leader_block_for_wave`, `weighted_final_leader_for_wave`, `is_weighted_final_leader` or `weighted_final_leader_certificate` call | DAG, bonds and structural leader/certificate assertions | None |
 | `leader_lookup/scan_depth` | Validators 4/10/50; tail waves 1/3/10; lagging DAG with only wave 0 final versus a fully supported DAG of the same wave count; warm/cold index | One `latest_weighted_final_leader` call | Both DAGs, expected wave-0/newest identities and weighted/unweighted equality | Insufficient-support tail causing backward scan |
 | `leader_lookup/scenarios` | Validators 4/10/50; one-wave `missing_leader`, `equivocating_leader`, `insufficient_support`; warm/cold index for latest lookup and warm-only index-free `leader_block_for_wave` | One lookup call on a rejection fixture | DAG, bond map and structural `Some`/`None` assertions | Missing leader, equivocation and insufficient support |
-| `tau_ordering/matrix` | Waves 1/3/10; validators 4/10/50; Uniform/Skewed routine and smoke, LongTail large only; unweighted `tau`, `weighted_tau`, warm/cold `weighted_tau_with_cache`, warm/cold `weighted_tau_suffix_with_cache` after one new finalized wave | One public ordering call; weighted calls include snapshot and memo construction | DAG, bonds, expected ordering, suffix prefix/anchor and warm cache; cold cache construction/destruction untimed; cached/uncached equality, uniqueness and topological checks | None |
+| `tau_ordering/matrix` | Waves 1/3/10; validators 4/10/50; Uniform/Skewed routine and smoke, LongTail large only; unweighted `tau`, `weighted_tau`, warm/cold `weighted_tau_with_cache`, `weighted_tau_suffix_with_cache` as `_suffix_repeat` (repeated query on a warm extended-DAG cache), `_incremental` (first call after extending a previously warmed DAG; 4 validators in routine/smoke, all sizes in large) and `_cold` (empty cache on the extended DAG) | One public ordering call; weighted calls include snapshot and memo construction | DAG, bonds, expected ordering, suffix prefix/anchor, previous/extension blocks and warmed cache; per-iteration previous-DAG rebuild, cache warming and extension are untimed; cached/uncached equality, extension invalidation, uniqueness and topological checks | None |
 | `consensus_scenarios/matrix` | Validators 4/10/50; three-round sparse, missing-leader, equivocation and insufficient-support graphs across Uniform/Skewed routine and smoke and LongTail large only, plus Boundary under/over two-thirds and dominant/negligible-stake equivocation; uncached/warm/cold ordering | One `weighted_tau` or `weighted_tau_with_cache` call; weighted snapshot and memo construction included | Scenario DAG, bonds, expected finality/emptiness, cached/uncached equality and topological checks; warming and cold cache creation untimed | Missing leader, insufficient support, equivocation and weight-sensitive boundary/stake variants |
 | `consensus_scenarios/pending_parent` | Validators 4/10/50; missing parent withheld, candidate buffered with `PendingBlockBuffer`, parent arrives and support blocks are inserted during setup | First `weighted_tau_with_cache` call after parent arrival, with a fresh `OrderingCache` | Buffered retry, parent/support insertion and cache creation; preflight checks pre-arrival ordering is a prefix of post-arrival ordering and cached equals uncached | Missing parent |
 
@@ -278,12 +278,21 @@ untimed setup.
   construction and destruction are untimed. Cache state here means
   `OrderingCache` cold/warm, not ancestor-index state: the prepared `Blocklace`
   ancestor index is warmed by untimed preflight ordering calls and cold cases
-  rebuild only the `OrderingCache`. `weighted_tau_suffix_with_cache` times the
-  incremental ordering after one new finalized wave from a prefix computed on
-  the previous wave; warm reuses a cache populated by one untimed suffix call
-  and cold uses a fresh cache per iteration. Public weighted APIs include
-  `WeightSnapshot::from_bonds` construction and fresh memo allocation in the
-  timed region.
+  rebuild only the `OrderingCache`. For `weighted_tau_suffix_with_cache`,
+  `_suffix_repeat` reuses a cache populated by one untimed suffix call on the
+  already-extended DAG, so it measures repeated queries rather than first-call
+  work. `_cold` uses an empty `OrderingCache` on the extended DAG per
+  iteration. `_incremental` uses `iter_batched_ref(..., PerIteration)`: setup
+  rebuilds the previous DAG, warms `OrderingCache` with
+  `weighted_tau_with_cache`, extends that DAG with the next wave, and then the
+  timed region is the first `weighted_tau_suffix_with_cache` call after the
+  extension. Preflight checks that the first result equals uncached
+  `weighted_tau` on the extended DAG and starts with the previous prefix, that
+  the cache held entries before extension and the DAG generation changed, and
+  that a second call on the same cache returns the same ordering. Routine and
+  smoke modes keep `_incremental` to 4 validators; `--large` covers all matrix
+  sizes. Public weighted APIs include `WeightSnapshot::from_bonds` construction
+  and fresh memo allocation in the timed region.
 - `consensus_scenarios/matrix`: times only the public `weighted_tau` call
   (uncached) or `weighted_tau_with_cache` call. Warm reuses an `OrderingCache`
   populated by one untimed cached call; cold builds a fresh cache per iteration

@@ -82,8 +82,11 @@ fn configure_matrix_group(
 struct SuffixFixture {
     dag: Blocklace,
     bonds: HashMap<NodeId, u64>,
+    previous_blocks: Vec<Block>,
+    extension_blocks: Vec<Block>,
     previous_prefix: Vec<BlockIdentity>,
     previous_anchor: BlockIdentity,
+    suffix_expected: Vec<BlockIdentity>,
     warm_cache: OrderingCache,
 }
 
@@ -95,6 +98,7 @@ struct MatrixFixture {
 }
 
 fn suffix_order<F>(
+    dag: &Blocklace,
     fixture: &SuffixFixture,
     leader_selection: F,
     cache: &mut OrderingCache,
@@ -109,7 +113,7 @@ where
         leader_selection,
     };
     let (ordered, _) = weighted_tau_suffix_with_cache(
-        &fixture.dag,
+        dag,
         context,
         &fixture.previous_anchor,
         &fixture.previous_prefix,
@@ -151,7 +155,10 @@ fn matrix_fixture(
     );
 
     let extended_layers = support::rounds(validators, (waves + 1) * 3);
-    let suffix_dag = support::insert_all(&support::flatten(&extended_layers));
+    let extension_blocks = support::flatten(&extended_layers[waves * 3..]);
+    let mut extended_blocks = blocks.clone();
+    extended_blocks.extend(extension_blocks.iter().cloned());
+    let suffix_dag = support::insert_all(&extended_blocks);
     let suffix_expected =
         weighted_tau(&suffix_dag, 3, &bonds, leader_selection).expect("extended ordering");
     check_order(&suffix_dag, &suffix_expected);
@@ -161,13 +168,21 @@ fn matrix_fixture(
     let mut suffix = SuffixFixture {
         dag: suffix_dag,
         bonds: bonds.clone(),
+        previous_blocks: blocks,
+        extension_blocks,
         previous_prefix,
         previous_anchor,
+        suffix_expected: suffix_expected.clone(),
         warm_cache: OrderingCache::default(),
     };
     let mut suffix_warm_cache = OrderingCache::default();
     assert_eq!(
-        suffix_order(&suffix, leader_selection, &mut suffix_warm_cache),
+        suffix_order(
+            &suffix.dag,
+            &suffix,
+            leader_selection,
+            &mut suffix_warm_cache
+        ),
         suffix_expected
     );
     suffix.warm_cache = suffix_warm_cache;
@@ -287,7 +302,7 @@ fn bench_ordering_matrix(c: &mut Criterion) {
                 );
                 group.bench_function(
                     BenchmarkId::new(
-                        format!("weighted_tau_suffix_with_cache_{name}_warm"),
+                        format!("weighted_tau_suffix_with_cache_{name}_suffix_repeat"),
                         parameter.clone(),
                     ),
                     |b| {
@@ -295,7 +310,14 @@ fn bench_ordering_matrix(c: &mut Criterion) {
                             matrix_fixture(validators, waves, distribution, leader_selection)
                         });
                         let mut cache = fixture.suffix.warm_cache.clone();
-                        b.iter(|| suffix_order(&fixture.suffix, leader_selection, &mut cache));
+                        b.iter(|| {
+                            suffix_order(
+                                &fixture.suffix.dag,
+                                &fixture.suffix,
+                                leader_selection,
+                                &mut cache,
+                            )
+                        });
                     },
                 );
                 group.bench_function(
@@ -309,11 +331,79 @@ fn bench_ordering_matrix(c: &mut Criterion) {
                         });
                         b.iter_batched_ref(
                             OrderingCache::default,
-                            |cache| suffix_order(&fixture.suffix, leader_selection, cache),
+                            |cache| {
+                                suffix_order(
+                                    &fixture.suffix.dag,
+                                    &fixture.suffix,
+                                    leader_selection,
+                                    cache,
+                                )
+                            },
                             BatchSize::PerIteration,
                         );
                     },
                 );
+                if support::large() || validators <= 4 {
+                    group.bench_function(
+                        BenchmarkId::new(
+                            format!("weighted_tau_suffix_with_cache_{name}_incremental"),
+                            parameter.clone(),
+                        ),
+                        |b| {
+                            let fixture = fixture.get_or_init(|| {
+                                matrix_fixture(validators, waves, distribution, leader_selection)
+                            });
+                            let prepare = || {
+                                let mut dag = support::insert_all(&fixture.suffix.previous_blocks);
+                                let mut cache = OrderingCache::default();
+                                let warmed = weighted_tau_with_cache(
+                                    &dag,
+                                    3,
+                                    &fixture.suffix.bonds,
+                                    0,
+                                    leader_selection,
+                                    &mut cache,
+                                )
+                                .expect("warm previous cache");
+                                assert_eq!(warmed, fixture.suffix.previous_prefix);
+                                assert!(cache.cached_entries() > 0);
+                                let previous_generation = dag.generation();
+                                assert_eq!(cache.generation(), previous_generation);
+                                for block in &fixture.suffix.extension_blocks {
+                                    dag.insert(block.clone(), &support::FixtureVerifier)
+                                        .expect("extend previous DAG");
+                                }
+                                assert_ne!(dag.generation(), previous_generation);
+                                assert!(cache.cached_entries() > 0);
+                                assert_eq!(cache.generation(), previous_generation);
+                                (dag, cache)
+                            };
+                            let (probe_dag, mut probe_cache) = prepare();
+                            let first = suffix_order(
+                                &probe_dag,
+                                &fixture.suffix,
+                                leader_selection,
+                                &mut probe_cache,
+                            );
+                            assert_eq!(first, fixture.suffix.suffix_expected);
+                            assert!(first.starts_with(&fixture.suffix.previous_prefix));
+                            let second = suffix_order(
+                                &probe_dag,
+                                &fixture.suffix,
+                                leader_selection,
+                                &mut probe_cache,
+                            );
+                            assert_eq!(second, first);
+                            b.iter_batched_ref(
+                                prepare,
+                                |(dag, cache)| {
+                                    suffix_order(dag, &fixture.suffix, leader_selection, cache)
+                                },
+                                BatchSize::PerIteration,
+                            );
+                        },
+                    );
+                }
             }
         }
     }
