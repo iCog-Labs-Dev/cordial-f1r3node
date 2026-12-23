@@ -5,6 +5,46 @@ client-observed deploy completion under a specified offered load. Neither replac
 correctness, safety, or conformance testing. Prometheus/Grafana monitoring remains
 outside this change.
 
+## Manual GitHub Actions measurements
+
+Go to **Actions → Benchmarks → Run workflow** and select **main** under
+**Use workflow from**. [GitHub requires write access and a workflow on the
+default branch](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+Keep the dispatch definition on the default branch (`dev`) and promote it
+and the driver to `main` before running. The workflow rejects other branches.
+Regular Rust CI still runs `scripts/benchmark.py --smoke` on pull requests
+to `dev` and `main` and on pushes to `main`. Pushes do not start statistical runs.
+
+1. Choose **consensus** for all `cordial-miners-core` targets, **por** for
+   `cordial-por/reputation` and `cordial-f1r3node-adapter/por_checkpoint`, or
+   **both** for all three suites. These use routine fixture sizes.
+2. Leave both SHA fields empty for a single measurement of the dispatched
+   `main` commit. To measure a specific commit, enter its full 40-character
+   SHA in **candidate**. To compare, also set **baseline** to the earlier
+   commit's full SHA. A baseline alone compares against the dispatched commit.
+   Use trusted commits in the repository history that contain the selected
+   targets and support the benchmark wrapper's `--output` option.
+3. Click **Run workflow**. One Ubuntu 24.04 job measures the baseline first,
+   then the candidate, with Rust `nightly-2026-02-09` and the same pinned
+   `f1r3node-rust` revision. Each suite gets a fresh Cargo target directory.
+4. Open the run summary and download `criterion-<group>-<run ID>-<attempt>`
+   under **Artifacts** within 90 days. Extract the archive before opening HTML.
+
+`run.json` lists the revisions, workload selection, runner image and workflow
+run. Each `candidate/<suite>/` and optional `baseline/<suite>/` contains
+`metadata.json`, per-target logs and Criterion output. Open
+`criterion/report/index.html` for the suite or inspect individual cases under
+`criterion/**/new/`. The core memory probe writes its results to the log only.
+If a benchmark fails, the workflow still attempts to upload partial results.
+
+For two commits, open `comparison.md` at the archive root. It matches full
+Criterion IDs within each suite and compares median iteration times in
+nanoseconds. A change from 100 ns to 110 ns is +10% (slower). Added and
+removed IDs have no percentage. Check that inputs and timing boundaries still
+match before interpreting a change. Runner noise and execution order can affect
+results. Until noise has been measured, latency differences are informational
+and never fail the job. Build, fixture and measurement errors still fail it.
+
 ## Requirements and modes
 
 Run from the repository root in Ubuntu/WSL. Use the repository's Rust toolchain,
@@ -228,6 +268,7 @@ including policy checks, canonical v2 payload encoding, Blake2b-256 hashing
 and Secp256k1 verification. Preflight accepts the original ratings and rejects
 a changed checkpoint hash. Finalization, signing, exchange, batch construction,
 penalty authorization and reputation computation are outside this timer.
+
 ### Consensus workloads (#317)
 
 The #317 workloads extend the core suite without changing existing benchmark IDs
