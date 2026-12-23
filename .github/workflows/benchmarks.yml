@@ -1,126 +1,80 @@
 name: Benchmarks
+run-name: Benchmarks (${{ inputs.group }}) on ${{ github.ref_name }}
 
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
+    inputs:
+      group:
+        description: Workloads to measure (select main under "Use workflow from")
+        type: choice
+        required: true
+        default: both
+        options:
+          - consensus
+          - por
+          - both
+      baseline:
+        description: Optional full commit SHA to measure first for comparison
+        type: string
+        required: false
+      candidate:
+        description: Full commit SHA to measure (defaults to the dispatched main commit)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
-concurrency:
-  group: benchmarks-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  # ─── Full Criterion run (main push only) ───────────────────────────────────
-  bench-miners-core:
-    name: Criterion benchmarks — cordial-miners-core
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-
+  measure:
+    name: Measure ${{ inputs.group }} on one runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-02-09
+      CARGO_TERM_COLOR: never
     steps:
-      - name: Checkout blocklace
+      - name: Require the main workflow
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Select main under 'Use workflow from' when starting Benchmarks."
+          exit 1
+
+      - name: Checkout workflow and commit history
         uses: actions/checkout@v4
         with:
           path: blocklace
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Checkout f1r3node-rust
+      - name: Checkout pinned f1r3node-rust
         uses: actions/checkout@v4
         with:
           repository: F1R3FLY-io/f1r3node-rust
           ref: 525f8e8b5419bac7b36a354c2325ef61ed73201f
           path: f1r3node-rust
+          persist-credentials: false
 
-      - name: Install protoc
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@nightly
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            blocklace/target
-          key: ${{ runner.os }}-bench-core-${{ hashFiles('blocklace/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-bench-core-
-
-      - name: Compile benchmarks
-        working-directory: blocklace
-        run: cargo bench -p cordial-miners-core -p cordial-por -p cordial-app-runtime --no-run
-
-      - name: Run cordial-miners-core benchmarks
-        working-directory: blocklace
+      - name: Install protoc and pinned Rust toolchain
         run: |
-          python3 scripts/benchmark.py --package cordial-miners-core --package cordial-por --package cordial-app-runtime
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
 
-      - name: Upload benchmark results
-        if: always()
+      - name: Measure selected revisions sequentially
+        working-directory: blocklace
+        timeout-minutes: 330
+        env:
+          GROUP: ${{ inputs.group }}
+          BASELINE: ${{ inputs.baseline }}
+          CANDIDATE: ${{ inputs.candidate || github.sha }}
+        run: python3 scripts/benchmark_ci.py --group "$GROUP" --baseline "$BASELINE" --candidate "$CANDIDATE"
+
+      - name: Upload reports, logs, comparison and provenance
+        if: always() && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: criterion-miners-core-${{ github.sha }}
-          path: |
-            blocklace/target/benchmark-runs/
-            blocklace/target/criterion/
+          name: criterion-${{ inputs.group }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: results/
           retention-days: 90
-          if-no-files-found: warn
-
-  bench-adapter:
-    name: Criterion benchmarks — cordial-f1r3node-adapter
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-
-    steps:
-      - name: Checkout blocklace
-        uses: actions/checkout@v4
-        with:
-          path: blocklace
-
-      - name: Checkout f1r3node-rust
-        uses: actions/checkout@v4
-        with:
-          repository: F1R3FLY-io/f1r3node-rust
-          ref: 525f8e8b5419bac7b36a354c2325ef61ed73201f
-          path: f1r3node-rust
-
-      - name: Install protoc
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
-
-      - name: Install nightly toolchain
-        uses: dtolnay/rust-toolchain@nightly
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            blocklace/target
-          key: ${{ runner.os }}-bench-adapter-${{ hashFiles('blocklace/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-bench-adapter-
-
-      - name: Compile benchmarks
-        working-directory: blocklace
-        run: cargo bench -p cordial-f1r3node-adapter --no-run
-
-      - name: Run cordial-f1r3node-adapter benchmarks
-        working-directory: blocklace
-        run: |
-          python3 scripts/benchmark.py --package cordial-f1r3node-adapter
-
-      - name: Upload benchmark results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: criterion-adapter-${{ github.sha }}
-          path: |
-            blocklace/target/benchmark-runs/
-            blocklace/target/criterion/
-          retention-days: 90
-          if-no-files-found: warn
+          if-no-files-found: error
