@@ -25,9 +25,11 @@ It retains fixture assertions and real signature verification. Validation uses
 8/16-block histories; other shared fixtures use their smallest default size.
 Traversal uses 100 blocks/four validators, proposals four validators, translation
 0/10 deploys, application replay 10 events, and optional RSpace execution one deploy.
-Routine signed-validation measurements use 16/32-block histories. The 100,
-1,000 and 4,000-block histories are explicitly selected with `--large` because
-strict validation scales steeply with history depth. Smoke mode uses 8/16 blocks.
+Routine signed-validation measurements use 16/32-block histories for four
+validators and 20/40-block histories for ten validators (rounded up to complete
+rounds). The 100, 1,000 and 4,000-block histories are explicitly selected with
+`--large` because strict validation scales steeply with history depth. Smoke
+mode uses 8/16 blocks.
 Other benchmark families retain their documented routine sizes.
 
 The legacy `-- --test` command enables the same reduced mode. Direct
@@ -100,13 +102,14 @@ and measures the production RSpace adapter. It is not a sustained-chain benchmar
 
 | Target | Cases and default inputs | Measured work |
 | --- | --- | --- |
-| core `block_validation` | Exact four-validator histories of 16/32 blocks (100/1,000/4,000 additionally in large mode); signed default/strict, signature-disabled comparison, insertion | Production validation including Secp256k1 when enabled; insertion into fresh history |
-| core `leader_lookup` | 1/3 waves; 4/10 validators; uniform/skewed weights | Latest weighted final leader; expected identity checked before timing |
-| core `tau_ordering` | 1/3 waves; cold/warm cache; new block, new finalized wave, retained-reference checkpoint, changed weights; pending/finalized future-only epochs; actual reclamation and subsequent finalized wave on 2/3 waves; sort 50/500 blocks | Ordering after a change; mutations and warming are setup |
+| core `block_validation` | Four-validator histories of 16/32 blocks and ten-validator histories rounded to 20/40 blocks (8/16 smoke; 100/1,000/4,000 large); signed default/strict, signature-disabled comparison, raw hash/verify primitives, isolated accept/reject checks, insertion variants, rejection scenarios and buffered retry | Production validation including Secp256k1 when enabled; raw crypto primitives; `Blocklace::insert` and `validated_insert` into fresh history; buffered retry after setup |
+| core `ratification` | 1/3/10 waves; 4/10/50 validators; Uniform/Skewed/LongTail/Boundary weights; cold/warm ancestor index; approval, ratification, super-ratification, supermajority and outcome scenarios | Public approval, weighted/unweighted ratification, certificate and supermajority calls; weighted snapshot and memo construction included; index rebuild on cold runs |
+| core `leader_lookup` | Existing 1/3-wave uniform/skewed lookup plus 1/3/10 waves, 4/10/50 validators, LongTail/Boundary weights, unweighted baseline, per-wave/certificate, backward-scan and rejection scenarios; warm/cold index | Latest and per-wave weighted/unweighted leader lookup, certificates and backward scan; expected identities checked before timing |
+| core `tau_ordering` | 1/3/10 waves; 4/10/50 validators; cold/warm cache; new block, new finalized wave, retained-reference checkpoint, changed weights; pending/finalized future-only epochs; actual reclamation and subsequent finalized wave on 2/3 waves; sort 50/500 blocks; plus Uniform/Skewed/LongTail matrix, repeated suffix queries and first suffix call after DAG extension | Ordering after a change; weighted snapshot/memo construction; mutations, DAG rebuilds, suffix prefix/anchor and cache warming are setup |
 | core `height_bootstrap` | 100/1,000 blocks, strict or retained window | Actual Blocklace ingestion; canonical content preserved; no benchmark-local mirror or sort |
 | core `dag_traversal` | 100/1,000 deep; 4/10/50 validators across exactly 11 layers | Inclusive ancestry, reachability and closure |
 | core `proposer_selection` | 4/20/100 validators, five layers | Predecessor selection and BlockContent assembly; payload clone included, hashing/signing excluded |
-| core `consensus_scenarios` | 3/9 layers: sparse references, missing leader, equivocation, insufficient support | Weighted ordering on non-ideal graphs; delayed arrival is covered by production startup buffering |
+| core `consensus_scenarios` | 3/9/30 layers plus a 4/10/50-validator matrix: sparse references, missing leader, equivocation, insufficient support, Boundary under/over threshold and dominant/negligible equivocator stake; uncached/warm/cold ordering and pending-parent arrival | Weighted ordering on non-ideal graphs; snapshot/memo construction included; delayed arrival and cache construction are setup |
 | core `pruning_gc` | 3/10 waves; three growth/checkpoint cycles for retained-reference and reclaimable graphs | Checkpoint operations and periodic growth; retained payload and Linux process RSS/HWM logged outside timing |
 | core `deploy_pool` | 100/1,000 deploys | Batch admission, ancestry-filtered selection, expiry pruning; bookkeeping signatures are synthetic IDs |
 | adapter `ordered_output` | 100/1,000 identities; append 10; snapshots of 24/72 blocks with equal content across four creators | Publication, access/encoding/construction, and production snapshot decoding/indexes/ordering/translation |
@@ -176,6 +179,173 @@ when the next wave is pending and extending it when a new leader is final.
 Boundary checks and epoch ordering are timed; graph construction and weight-table
 preparation are excluded. These fixtures have full participation under both weight
 tables; they do not cover a finality outcome that changes solely because of weights.
+
+### Consensus workloads (#317)
+
+The #317 workloads extend the core suite without changing existing benchmark IDs
+or fixtures. Fixtures, keys, signatures, witness sets, expected decisions and
+rejection errors are constructed and asserted before timing; heavy fixtures use
+`OnceCell` so filtered-out cases do no setup. Public weighted APIs construct
+`WeightSnapshot::from_bonds` and a fresh memo on each call, and that work is
+included in the timed region. Weight distributions do not affect block-validation
+cost beyond bond-key lookup; validation cost is controlled by `ValidationConfig`
+and DAG shape.
+
+Ten-validator signed-validation histories are rounded up to complete rounds via
+`history_len`. Routine Criterion IDs therefore use `/20` and `/40` instead of
+`/16` and `/32`; four-validator IDs remain byte-identical. Large ten-validator
+histories use `/20`, `/40`, `/100`, `/1,000` and `/4,000`.
+
+New #317 groups use reduced routine-mode Criterion settings (10 samples, 250 ms
+measurement and 250 ms warm-up) so the full core suite fits the `benchmarks.yml`
+budget. `--large` keeps 20 samples and 2 s measurement (10 samples for heavy
+v50/10-wave cases), and smoke mode remains fixture-only. Routine mode keeps the
+Uniform and Skewed weight distributions; LongTail and Boundary run only in
+`--large` and smoke mode except where a distribution changes a decision:
+`ratification/supermajority` keeps Boundary, `ratification/scenarios` keeps its
+explicit boundary cases, and `consensus_scenarios/matrix` keeps its explicit
+Boundary under/over and dominant/negligible-stake scenarios.
+
+| Target / group | Workload and dimensions | Timed region | Setup and preflight | Scenario coverage |
+| --- | --- | --- | --- | --- |
+| `block_validation/primitives` | `block_hash` and Secp256k1 `verify` on a fixed 256-byte payload; independent of DAG size | One hash or signature verification | Key, payload, hash and signature construction; verification assertion | None |
+| `block_validation/checks_isolated` | Four-validator histories 16/32 and ten-validator histories 20/40 (8/16 smoke; 100/1,000/4,000 large); 4/10 validators (4 smoke); accept cases `floor`, `hash_only`, `signature_only`, `sender_only`, `closure_only`, `chain_axiom_only`, `cordial_only` plus `_reject` cases for every check except `floor` (routine/smoke reject cases use 4 validators and the smallest smoke or routine histories; `--large` covers all sizes and validators) | One `validate_block` call on exactly the candidate asserted in preflight: the good candidate for accept cases, the mutated candidate for reject cases | Shared signed base DAG and candidate; accept cases assert validity on the timed candidate and reject cases assert the exact expected `InvalidBlock` variant on the timed mutated candidate; `floor` exercises only the mandatory identity-collision and missing-predecessor scans | Per-check acceptance and rejection paths |
+| `block_validation/insertion` | Four-validator histories 16/32 and ten-validator histories 20/40 (8/16 smoke; 100/1,000/4,000 large); 4/10 validators (4 smoke); raw `FixtureVerifier`, raw `Secp256k1Scheme`, validated graph-only (signature disabled) and existing validated signed insertion | One insertion into a freshly rebuilt history | History rebuild with `FixtureVerifier`, candidate preparation and preflight insertion assertion | None |
+| `block_validation/scenarios` | Four-validator histories 16/32 and ten-validator histories 20/40 (8/16 smoke; 100/1,000/4,000 large); 4/10 validators (4 smoke); missing parent, equivocation, hidden equivocation, unknown sender, invalid signature, invalid content hash | One `validate_block` call on a rejection fixture | Signed candidate/fork and DAG construction; exact production error assertions | Missing parent, equivocation (including hidden fork) and malformed-block rejection |
+| `block_validation/missing_parent_buffer` | Four-validator histories 16/32 and ten-validator histories 20/40 (8/16 smoke; 16/32/100/1,000 large); 4/10 validators (4 smoke); `retry_resolves`, `retry_still_missing`, `retry_rejects_equivocation` | One `PendingBlockBuffer::retry_buffered_blocks` call | Rebuild history, insert any arrived parent, buffer the candidate with known missing predecessors; preflight outcome assertion | Missing parent and equivocation after parent arrival |
+| `ratification/approval` | Waves 1/3/10; validators 4/10/50; observed, unobserved and equivocated `approves`, `approving_blocks`, and `weighted_approving_creators` (Uniform/Skewed routine; all distributions smoke/large); warm/cold ancestor index | One public approval query | DAG, witness set, bonds and expected booleans; index warming; cold rebuilds the `Blocklace` per iteration | Equivocated target; weighted creator sets |
+| `ratification/ratification` | Waves 1/3/10; validators 4/10/50; Uniform/Skewed routine and LongTail/Boundary smoke/large; round-2 positive and round-1 negative ratifiers for `ratifies`, `weighted_ratifies` and `weighted_ratifies_certificate`; warm/cold index | One public ratification or certificate call; weighted calls include snapshot and memo construction | DAG, leader, ratifier, bonds and certificate/finality cross-checks; index warming | Positive and negative ratifier outcomes |
+| `ratification/super_ratification` | Waves 1/3/10; validators 4/10/50; Uniform/Skewed routine and LongTail/Boundary smoke/large; wave-0 witness set for `super_ratifies`, `weighted_super_ratifies` and `weighted_super_ratifies_certificate`; warm/cold index | One public super-ratification or certificate call; weighted calls include snapshot and memo construction | DAG, witness set, bonds and production-finality cross-checks; index warming | Full participation, insufficient support and equivocation |
+| `ratification/supermajority` | Validators 4/10/50; Uniform/Skewed/Boundary routine (LongTail smoke/large); creator subsets of 1, one third, two thirds and all validators | One `is_weighted_supermajority` call, including `WeightSnapshot` construction | Creator set and bond table; strict-rule assertion | None |
+| `ratification/scenarios` | Validators 4/10/50; `full_participation`, `insufficient_support`, `equivocating_leader`, `boundary_without_last`, `boundary_with_last` | One `weighted_super_ratifies` call on a prepared DAG | Scenario DAG, witness set and bonds; certificate and finality assertions | Insufficient support, equivocation and exact two-thirds boundary |
+| `leader_lookup/distributions` | Waves 1/3/10; validators 4/10/50; LongTail and Boundary weights (smoke/large only; routine Uniform/Skewed is covered by the existing groups); warm/cold ancestor index | One `latest_weighted_final_leader` call; weighted snapshot construction included | DAG, bond map, rotating leader and structural expected identity | None |
+| `leader_lookup/unweighted` | Waves 1/3/10; validators 4/10/50; Uniform weights; warm/cold ancestor index | One `latest_final_leader(n, f)` call | DAG, structural expected identity and weighted/unweighted equality check | None |
+| `leader_lookup/by_wave` | Waves 1/3/10; validators 4/10/50; first and last wave; warm/cold index (index-free `leader_block_for_wave` warm only) | One `leader_block_for_wave`, `weighted_final_leader_for_wave`, `is_weighted_final_leader` or `weighted_final_leader_certificate` call | DAG, bonds and structural leader/certificate assertions | None |
+| `leader_lookup/scan_depth` | Validators 4/10/50; tail waves 1/3/10; lagging DAG with only wave 0 final versus a fully supported DAG of the same wave count; warm/cold index | One `latest_weighted_final_leader` call | Both DAGs, expected wave-0/newest identities and weighted/unweighted equality | Insufficient-support tail causing backward scan |
+| `leader_lookup/scenarios` | Validators 4/10/50; one-wave `missing_leader`, `equivocating_leader`, `insufficient_support`; warm/cold index for latest lookup and warm-only index-free `leader_block_for_wave` | One lookup call on a rejection fixture | DAG, bond map and structural `Some`/`None` assertions | Missing leader, equivocation and insufficient support |
+| `tau_ordering/matrix` | Waves 1/3/10; validators 4/10/50; Uniform/Skewed routine and smoke, LongTail large only; unweighted `tau`, `weighted_tau`, warm/cold `weighted_tau_with_cache`, `weighted_tau_suffix_with_cache` as `_suffix_repeat` (repeated query on a warm extended-DAG cache), `_incremental` (first call after extending a previously warmed DAG; 4 validators in routine/smoke, all sizes in large) and `_cold` (empty cache on the extended DAG) | One public ordering call; weighted calls include snapshot and memo construction | DAG, bonds, expected ordering, suffix prefix/anchor, previous/extension blocks and warmed cache; per-iteration previous-DAG rebuild, cache warming and extension are untimed; cached/uncached equality, extension invalidation, uniqueness and topological checks | None |
+| `consensus_scenarios/matrix` | Validators 4/10/50; three-round sparse, missing-leader, equivocation and insufficient-support graphs across Uniform/Skewed routine and smoke and LongTail large only, plus Boundary under/over two-thirds and dominant/negligible-stake equivocation; uncached/warm/cold ordering | One `weighted_tau` or `weighted_tau_with_cache` call; weighted snapshot and memo construction included | Scenario DAG, bonds, expected finality/emptiness, cached/uncached equality and topological checks; warming and cold cache creation untimed | Missing leader, insufficient support, equivocation and weight-sensitive boundary/stake variants |
+| `consensus_scenarios/pending_parent` | Validators 4/10/50; missing parent withheld, candidate buffered with `PendingBlockBuffer`, parent arrives and support blocks are inserted during setup | First `weighted_tau_with_cache` call after parent arrival, with a fresh `OrderingCache` | Buffered retry, parent/support insertion and cache creation; preflight checks pre-arrival ordering is a prefix of post-arrival ordering and cached equals uncached | Missing parent |
+
+#### Timing boundaries
+
+Heavy fixtures use `OnceCell` so filtered-out cases perform no setup. Unless
+stated otherwise below, key derivation, fixture construction, signing, graph
+construction, bond maps, expected decisions and preflight assertions are
+untimed setup.
+
+- `block_validation`: `validate_*` and `checks_isolated` time only one
+  `validate_block` call on a prepared DAG and a genuinely signed candidate.
+  `checks_isolated` enables exactly one `ValidationConfig` toggle; `floor`
+  disables all toggles and measures only the mandatory identity-collision and
+  missing-predecessor scans. Each accept case times validation of the same good
+  candidate asserted valid in preflight, and each non-`floor` check also has a
+  `_reject` case whose preflight asserts the exact `InvalidBlock` variant on
+  the same mutated candidate passed to the timed closure. `validate_block`
+  collects errors without short-circuiting in order: content hash, signature
+  (skipped only for an empty signature), sender, closure (missing predecessors
+  are always computed; the error is emitted only when `check_closure` is
+  enabled), mandatory identity-collision, chain axiom (only when enabled and no
+  predecessors are missing; stops after the first conflicting block), and
+  cordiality (only when enabled and no predecessors are missing; can emit
+  `NotCordial` followed by `HiddenEquivocation`). Reject cases are limited to
+  4 validators and routine-mode sizes in routine mode, the smallest smoke
+  history in smoke mode, and all sizes and validators only in `--large`.
+  `primitives` times only `crypto::block_hash` or
+  `crypto::verify` on a fixed 256-byte payload, independent of DAG size.
+  `insertion` times one insertion into a freshly rebuilt history (history
+  reconstruction is setup): `FixtureVerifier` exercises `Blocklace::insert`
+  without cryptography (closure check and commit only), `Secp256k1Scheme` adds
+  signature verification, and `Blocklace::insert` does not run hash, sender,
+  chain-axiom or cordial checks; `validated_insert` runs the configured checks
+  before insertion. `scenarios` times one `validate_block` on a prepared
+  rejection fixture. `missing_parent_buffer` times only
+  `retry_buffered_blocks`; rebuilding the fresh history, inserting any arrived
+  parent and buffering the candidate are setup.
+- `ratification`: every timed function is a direct call to a public consensus
+  API on a prepared DAG. Public weighted APIs construct
+  `WeightSnapshot::from_bonds` and a fresh memo on every call; that work is
+  included. Unweighted `ratifies` pays one `observe()` closure per ratifier,
+  and `approving_blocks` pays one `approves()` per block in the DAG. Cold
+  rebuilds a fresh `Blocklace` per iteration so the first call builds the
+  ancestor index; warm uses a prepared blocklace whose index was built by one
+  untimed `approves` call. Rebuilding is setup. `supermajority` includes
+  `WeightSnapshot` construction inside each call; `scenarios` time one
+  `weighted_super_ratifies` call on a prepared DAG.
+- `leader_lookup`: latest and weighted per-wave lookups time only the public
+  lookup on a prepared DAG. `leader_block_for_wave` is index-free and measured
+  warm only. Weighted per-wave lookups include ancestor-index construction on
+  cold runs and reuse the prepared index on warm runs. Cold rebuilds a fresh
+  `Blocklace` per iteration with `iter_batched_ref`; rebuilding and destruction
+  are setup. Warm uses the prepared DAG whose ancestor index was built by
+  preflight approval/finality calls. Weighted lookup APIs construct
+  `WeightSnapshot::from_bonds` and a fresh ratification memo on every call;
+  both are timed. `scan_depth` compares a full wave 0 followed by
+  insufficient-support tail waves (backward scan to wave 0) with a same-sized
+  fully supported DAG (early exit at the newest wave); `scenarios` uses
+  one-wave fixtures.
+- `tau_ordering/matrix`: `weighted_tau` and unweighted `tau` time only the
+  public ordering call on a prepared DAG. `weighted_tau_with_cache` warm reuses
+  an `OrderingCache` populated by an untimed preflight call; cold builds a
+  fresh `OrderingCache` per iteration with `iter_batched_ref`, so cache
+  construction and destruction are untimed. Cache state here means
+  `OrderingCache` cold/warm, not ancestor-index state: the prepared `Blocklace`
+  ancestor index is warmed by untimed preflight ordering calls and cold cases
+  rebuild only the `OrderingCache`. For `weighted_tau_suffix_with_cache`,
+  `_suffix_repeat` reuses a cache populated by one untimed suffix call on the
+  already-extended DAG, so it measures repeated queries rather than first-call
+  work. `_cold` uses an empty `OrderingCache` on the extended DAG per
+  iteration. `_incremental` uses `iter_batched_ref(..., PerIteration)`: setup
+  rebuilds the previous DAG, warms `OrderingCache` with
+  `weighted_tau_with_cache`, extends that DAG with the next wave, and then the
+  timed region is the first `weighted_tau_suffix_with_cache` call after the
+  extension. Preflight checks that the first result equals uncached
+  `weighted_tau` on the extended DAG and starts with the previous prefix, that
+  the cache held entries before extension and the DAG generation changed, and
+  that a second call on the same cache returns the same ordering. Routine and
+  smoke modes keep `_incremental` to 4 validators; `--large` covers all matrix
+  sizes. Public weighted APIs include `WeightSnapshot::from_bonds` construction
+  and fresh memo allocation in the timed region.
+- `consensus_scenarios/matrix`: times only the public `weighted_tau` call
+  (uncached) or `weighted_tau_with_cache` call. Warm reuses an `OrderingCache`
+  populated by one untimed cached call; cold builds a fresh cache per iteration
+  with `iter_batched_ref`, so construction and destruction are untimed. Cache
+  state here means `OrderingCache` cold/warm, not ancestor-index state: the
+  shared `Blocklace` ancestor index is warmed by preflight ordering calls and
+  cold cases rebuild only the `OrderingCache`. `pending_parent` rebuilds a
+  fresh `Blocklace` per timed iteration in setup, so the first timed ordering
+  call also builds that DAG's ancestor index; parent arrival, buffered-block
+  retry, support insertion and fresh-cache creation are setup, and the timed
+  region is the first cached ordering call after the missing parent arrives.
+  Weighted public APIs construct `WeightSnapshot::from_bonds` and fresh memos
+  inside the timed region.
+
+`Blocklace::insert` runs the injected verifier and closure check, but does not run
+hash, sender, chain-axiom or cordial validation. The insertion group therefore
+separates pure graph insertion (`FixtureVerifier`) from graph insertion plus
+signature verification (`Secp256k1Scheme`) and from `validated_insert`, which runs
+the configured validation checks before insertion.
+
+Use these commands to smoke-check or baseline the new workloads:
+
+~~~bash
+# Fixture assertions only; no statistical measurements
+python3 scripts/benchmark.py --smoke --package cordial-miners-core --bench block_validation
+python3 scripts/benchmark.py --smoke --package cordial-miners-core --bench ratification
+python3 scripts/benchmark.py --smoke --package cordial-miners-core --bench leader_lookup
+python3 scripts/benchmark.py --smoke --package cordial-miners-core --bench tau_ordering
+python3 scripts/benchmark.py --smoke --package cordial-miners-core --bench consensus_scenarios
+
+# Save baselines for the new target and groups; new IDs have no prior baselines
+python3 scripts/benchmark.py --package cordial-miners-core --bench ratification -- --save-baseline issue-317
+python3 scripts/benchmark.py --package cordial-miners-core --bench block_validation -- --save-baseline issue-317 'checks_isolated/(floor|hash_only|signature_only)/16$'
+python3 scripts/benchmark.py --large --package cordial-miners-core --bench leader_lookup -- --save-baseline issue-317 'distributions/'
+python3 scripts/benchmark.py --package cordial-miners-core --bench tau_ordering -- --save-baseline issue-317 'matrix/'
+python3 scripts/benchmark.py --package cordial-miners-core --bench consensus_scenarios -- --save-baseline issue-317 'matrix/'
+~~~
+
+New #317 benchmark IDs have no prior baselines; compare them only with runs on
+comparable hardware, toolchain and dependency revisions.
 
 ### Coverage added by subsequent production changes
 
@@ -276,8 +446,9 @@ After the creator-bound hash migration, establish fresh baselines for signed
 validation and graph/storage fixtures: identities and deterministic ordering
 tie-breaks have changed. The direct-pruning fixture now uses the actual final
 leader, so its old results also describe a different fixture.
-New benchmark IDs have no prior baseline. A baseline name alone does not identify
-the compiler/hardware; use the saved metadata as well.
+New benchmark IDs, including the #317 groups and `ratification` target, have no
+prior baseline. A baseline name alone does not identify the compiler/hardware;
+use the saved metadata as well.
 
 Each wrapper invocation creates `target/benchmark-runs/<UTC-time>-<id>/` with:
 
