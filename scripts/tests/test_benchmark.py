@@ -13,6 +13,7 @@ from unittest.mock import Mock, MagicMock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import benchmark
+import benchmark_ci
 
 
 class DependencyProvenance(unittest.TestCase):
@@ -144,6 +145,66 @@ class ProgressAndInterruption(unittest.TestCase):
             self.assertTrue(metadata["configuration"]["smoke"])
             self.assertEqual(metadata["status"], "passed")
             self.assertFalse((output / "criterion").exists())
+
+
+class ManualWorkflow(unittest.TestCase):
+    def test_rejects_refs_and_short_shas_before_running_git(self):
+        with patch.object(benchmark_ci.subprocess, "check_output") as git:
+            for value in ["main", "abc123", "a" * 40 + "^", "--help"]:
+                with self.assertRaises(ValueError):
+                    benchmark_ci.resolve_commit(value)
+            git.assert_not_called()
+
+    def test_group_selection(self):
+        self.assertEqual(benchmark_ci.GROUPS["consensus"], ("consensus",))
+        self.assertEqual(benchmark_ci.GROUPS["por"], ("por", "por_checkpoint"))
+        self.assertEqual(benchmark_ci.GROUPS["both"], ("consensus", "por", "por_checkpoint"))
+
+    def test_both_revisions_run_in_order_and_archive_separate_results(self):
+        baseline, candidate = "a" * 40, "b" * 40
+        invocations = []
+
+        def simulate(command, cwd, **kwargs):
+            if command[0] == "git":
+                return
+            output = command[command.index("--output") + 1]
+            invocations.append((cwd.name, output.name, kwargs["env"]["CARGO_TARGET_DIR"]))
+            directory = output / "criterion" / "short_name" / "new"
+            directory.mkdir(parents=True)
+            (directory / "benchmark.json").write_text('{"full_id":"example/10"}')
+            median = 100 if cwd.name == "baseline" else 125
+            (directory / "estimates.json").write_text(json.dumps({"median": {"point_estimate": median}}))
+
+        with tempfile.TemporaryDirectory() as directory:
+            results = Path(directory) / "results"
+            args = ["benchmark_ci.py", "--group", "both", "--baseline", baseline,
+                    "--candidate", candidate]
+            with patch.object(sys, "argv", args), patch.dict(os.environ, {}, clear=True), \
+                    patch.object(benchmark_ci, "RESULTS", results), \
+                    patch.object(benchmark_ci.subprocess, "check_output", return_value="commit\n"), \
+                    patch.object(benchmark_ci.subprocess, "run", side_effect=simulate), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                benchmark_ci.main()
+            self.assertEqual([(role, suite) for role, suite, _ in invocations], [
+                (role, suite) for role in ("baseline", "candidate")
+                for suite in ("consensus", "por", "por_checkpoint")
+            ])
+            self.assertEqual(len({target for _, _, target in invocations}), 6)
+            report = (results / "comparison.md").read_text()
+            self.assertIn(baseline, report)
+            self.assertIn(candidate, report)
+            self.assertEqual(report.count("`example/10`"), 3)
+            self.assertEqual(report.count("+25.00%"), 3)
+
+    def test_unmatched_ids_and_zero_baselines_have_no_delta(self):
+        report = benchmark_ci.comparison(
+            {("por", "old"): 10, ("por", "same"): 0},
+            {("por", "new"): 5, ("por", "same"): 15},
+        )
+        self.assertIn("removed", report)
+        self.assertIn("added", report)
+        self.assertIn("n/a", report)
+        self.assertNotIn("%", report)
 
 
 if __name__ == "__main__":
