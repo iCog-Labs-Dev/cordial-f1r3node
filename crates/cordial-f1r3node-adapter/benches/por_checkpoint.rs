@@ -1,4 +1,5 @@
-//! Signed finalized authorization, penalty replay and v3 checkpoint audit.
+//! Checkpoint rating authentication, finalized authorization, penalty replay
+//! and v3 checkpoint audit.
 //! Key generation, signing, graph construction and file-based rating exchange
 //! are untimed. Authorization verifies evidence and publisher signatures.
 //! Replay/audit start with authenticated ratings and penalties; they do not
@@ -12,7 +13,10 @@ use cordial_f1r3node_adapter::{
         },
         finalized_prefix_checkpoint,
         rating_key::load_bonded_rating_key,
-        ratings::build_finalized_checkpoint_rating_batch,
+        ratings::{
+            PorRatingError, build_finalized_checkpoint_rating_batch,
+            validate_checkpoint_signed_rating,
+        },
         transport::{file_exchange::FileRatingExchange, outbox::RatingOutbox},
     },
     por_rating_wire::BlockProductionRatingEnvelopeV2,
@@ -201,6 +205,31 @@ fn bench_checkpoint(c: &mut Criterion) {
         .expect("close exchange")
         .expect("all raters complete");
         assert!(!completed.batch().ratings.is_empty());
+
+        // Offender count is irrelevant to rating verification. Reuse one real
+        // exchange and time only policy, payload hashing and signature checks.
+        if count == 1 {
+            let ratings = &completed.batch().ratings;
+            let source = completed.source();
+            let authenticate = || {
+                for rating in ratings {
+                    validate_checkpoint_signed_rating(rating, &source, &config)
+                        .expect("authentic checkpoint rating");
+                }
+            };
+            authenticate();
+            let mut wrong_source = source;
+            wrong_source.finalized_prefix_hash[0] ^= 1;
+            assert_eq!(
+                validate_checkpoint_signed_rating(&ratings[0], &wrong_source, &config),
+                Err(PorRatingError::InvalidSignature)
+            );
+            group.bench_function(
+                BenchmarkId::new("authenticate_ratings", ratings.len()),
+                |b| b.iter(authenticate),
+            );
+        }
+
         let authorized = completed
             .clone()
             .with_finalized_equivocations(lace, &output, membership, b"root")
