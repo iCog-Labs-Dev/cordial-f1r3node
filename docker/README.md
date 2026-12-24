@@ -103,9 +103,20 @@ sudo sh docker/scripts/measure-four-node-disk.sh 300 \
   /tmp/cordial-cluster-disk-report "$HOME/cordial-por-four-node"
 ```
 
-The measurement script reports Docker logs, node data, writable layers, free
-space, and optional PoR shadow data before and after the interval. It does not
-stop containers or delete data.
+The third argument is the required PoR observer data root. The script reports
+Docker logs (including rotated files), each node's named `/var/lib/rnode`
+volume, writable layers, free space, and PoR data before and after the interval.
+It reads named-volume usage from Docker's host mountpoint, so nested bind mounts
+inside the container are excluded. The report directory is optional, but pass it
+as the second argument when specifying the observer root. The sampler does not
+stop containers or delete data. It also records each of the four observer
+`por/` directories and `runner.log` files separately. A `rating-exchange`
+directory at the observer root is measured as a shared category, outside the
+individual observer rows. UTC timestamps and epoch values are captured together
+at each boundary; elapsed seconds come from Linux's monotonic `/proc/uptime`
+clock. The timestamps and measured duration are saved with the snapshots. Each
+observer directory and runner log must exist and be readable before sampling
+begins.
 
 ## Files
 
