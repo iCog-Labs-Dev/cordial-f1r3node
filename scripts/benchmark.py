@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import uuid
+import weight_epoch_table
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST_DEPENDENCY = ROOT.parent / "f1r3node-rust"
@@ -246,6 +247,7 @@ def main():
                 target = Path(os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")))
                 if not target.is_absolute():
                     target = ROOT / target
+                weight_epoch_table.write(output)
                 reports = target / "criterion"
                 if reports.exists():
                     shutil.copytree(reports, output / "criterion")

@@ -16,8 +16,9 @@ Regular Rust CI still runs `scripts/benchmark.py --smoke` on pull requests
 to `dev` and `main` and on pushes to `main`. Pushes do not start statistical runs.
 
 1. Choose **consensus** for all `cordial-miners-core` targets, **por** for
-   `cordial-por/reputation` and `cordial-f1r3node-adapter/por_checkpoint`, or
-   **both** for all three suites. These use routine fixture sizes.
+   `cordial-por/reputation` and `cordial-f1r3node-adapter/por_checkpoint`,
+   **weights** for `cordial-f1r3node-adapter/weight_epoch`, or **both** for all
+   four suites. These use routine fixture sizes.
 2. Leave both SHA fields empty for a single measurement of the dispatched
    `main` commit. To measure a specific commit, enter its full 40-character
    SHA in **candidate**. To compare, also set **baseline** to the earlier
@@ -158,6 +159,7 @@ and measures the production RSpace adapter. It is not a sustained-chain benchmar
 | adapter `lmdb_persistence` | 100/500 blocks at 256 bytes; separately signed 100-block recovery; three checkpoint cycles | Real per-block transactions, warm lookups, production sorting/recovery/startup, durable growth/cursor commits |
 | adapter `execution` | Opt-in 1/10 deploys | Real Rholang execution and post-state replay, including translation, signature checks and storage |
 | adapter `por_checkpoint` | Four validators, 36 signed blocks, first 16-block finalized checkpoint, 1/2 equivocators | Signed rating authentication, finalized penalty authorization, penalty replay and v3 checkpoint reputation audit |
+| adapter `weight_epoch` |4/10 validators (4/10/22 large); no-change, update, skewed update, 1/2 excluded equivocators; 2/6 further waves (2/6/12 large); 1, half or all ratings per rater (4/10 validators, 22 large); immediate activation with the live ordering cache (unsigned history: activation currently rejects signed blocks) | Penalty admission, reputation transition, weight snapshot, epoch record, durable writes, installation, finality and tau around activation, and ratings-to-ordering end to end; block delivery and rating transport are simulated |
 | PoR `reputation` | 10/100 participants, sparse and dense ratings, uniform and skewed scores | Batch and matrix construction, normalization, Liquid Rank, replay, penalties, state updates and weight export |
 | app `event_processing` | 100/1,000 finalized events, four apps, every fifth rejected | Routing, duplicate checks, receipts, cursor and replay; local app counts bytes rather than implementing business logic |
 

@@ -17,10 +17,12 @@ SUITES = {
     "consensus": ["--package", "cordial-miners-core"],
     "por": ["--package", "cordial-por", "--bench", "reputation"],
     "por_checkpoint": ["--package", "cordial-f1r3node-adapter", "--bench", "por_checkpoint"],
+    "weight_epoch": ["--package", "cordial-f1r3node-adapter", "--bench", "weight_epoch"],
 }
 GROUPS = {
     "consensus": ("consensus",),
     "por": ("por", "por_checkpoint"),
+    "weights": ("weight_epoch",),
     "both": tuple(SUITES),
 }
 
