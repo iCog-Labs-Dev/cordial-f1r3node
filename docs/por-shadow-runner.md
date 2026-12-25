@@ -311,10 +311,48 @@ own observer processes when it exits; node volumes and PoR data remain.
 
 Use a data root outside the repository and reuse it for subsequent recovery
 runs. Logs are written to `<data-root>/<node>/runner.log`; each status is at
-`<data-root>/<node>/por/shadow-status.json`. `--skip-node-restart` runs only the
-observer restart check. `--timeout-seconds` and `--min-finalized-blocks` adjust
+`<data-root>/<node>/por/shadow-status.json`. `--skip-node-restart` skips the
+Docker validator restart, but the harness still restarts observer 1's
+`live_por_shadow` process to check durable recovery. Add `--stay-live` to keep
+the four verified observer processes running after that check. The harness
+waits for all four status files and checks readiness and agreement before it
+enters stay-live mode. `--timeout-seconds` and `--min-finalized-blocks` adjust
 the convergence gate. The cluster must be running before this command; the
 harness does not start or reset it.
+
+### Keeping observers live for a disk measurement
+
+For a controlled disk-growth run, use a fresh chain and a fresh data root for
+each run. Existing finalized history and PoR files change the starting
+baseline, while an existing observer root can contain old logs, status
+history, and evidence. The harness excludes root-level `evidence/` from the
+sampler's per-observer PoR directory measurement, but a new root also avoids
+unrelated prior state.
+
+Start the cluster with the repository's normal four-node procedure and verify
+that its validators are ready. Then run the four-observer harness with a new
+root, `--skip-node-restart`, and `--stay-live`. The harness starts the four
+runners, waits for fresh valid statuses and agreement, restarts observer 1's
+runner for its recovery check, and leaves the verified runners running:
+
+```sh
+por_data_root="$(mktemp -d "$HOME/cordial-por-disk.XXXXXX")"
+printf 'Observer data root: %s\n' "$por_data_root"
+python3 docker/scripts/verify-four-node-por-shadow.py \
+  --data-root "$por_data_root" \
+  --binary target/release/live_por_shadow \
+  --skip-node-restart --stay-live
+```
+
+After the harness reports agreement, run the disk sampler in a second
+terminal, passing the same printed data-root path as its required third
+argument. The sampler's exact invocation, categories, report files, and
+accounting limits are documented in [`docker/README.md`](../docker/README.md).
+Start with a short interval because four observer processes can consume
+substantial memory. Stop the harness with Ctrl+C after sampling; it then stops
+the observer processes it started. `--skip-node-restart` does not prevent the
+observer 1 runner restart and should not be interpreted as preserving every
+process across the verification check.
 
 ### Parallel keyed PoR smoke
 

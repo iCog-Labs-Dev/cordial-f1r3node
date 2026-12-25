@@ -1,8 +1,10 @@
 #!/bin/sh
 set -eu
 
+repo_root="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
+
 usage() {
-  echo "Usage: $0 [seconds=60] [report-dir=/tmp/cordial-cluster-disk-TIMESTAMP] <por-data-root>" >&2
+  echo "Usage: $0 <seconds> <report-dir> <por-data-root>" >&2
 }
 
 if [ "$#" -gt 3 ] || [ "$#" -lt 3 ]; then
@@ -179,6 +181,15 @@ snapshot() {
     runner_bytes="$(cat "$tmp_dir/runner-log-bytes")"
     case "$runner_bytes" in ''|*[!0-9]*) echo "ERROR: invalid runner log size for $observer" >&2; exit 1 ;; esac
     printf '%s\t%s\t%s\n' "$observer" "$por_bytes" "$runner_bytes" >>"$observer_table"
+    status_file="$por_dir/shadow-status.json"
+    if [ ! -f "$status_file" ] || [ ! -r "$status_file" ]; then
+      echo "ERROR: missing or unreadable shadow status for $observer: $status_file" >&2
+      exit 1
+    fi
+    if ! cp "$status_file" "$report_dir/$phase.$observer.shadow-status.json"; then
+      echo "ERROR: cannot snapshot shadow status for $observer" >&2
+      exit 1
+    fi
   done
 
   rating_exchange_dir="$por_data_root/rating-exchange"
@@ -204,6 +215,10 @@ snapshot() {
     echo "ERROR: cannot read Docker image and cache usage" >&2
     exit 1
   fi
+  if ! docker system df --format json >"$report_dir/$phase.docker-system-df-summary.jsonl" \
+    2>"$report_dir/$phase.docker-system-df-summary.error.txt"; then
+    : >"$report_dir/$phase.docker-system-df-summary.jsonl"
+  fi
 }
 
 echo "Sampling cluster disk usage now and after ${interval}s"
@@ -216,6 +231,29 @@ fi
 snapshot after
 record_time end
 
+finalized_count_available=true
+if python3 "$repo_root/docker/scripts/count_four_observer_finalized_blocks.py" \
+  "$report_dir" >"$tmp_dir/finalized-block-count.json" \
+  2>"$tmp_dir/finalized-block-count.error"; then
+  if ! mv "$tmp_dir/finalized-block-count.json" "$report_dir/finalized-block-count.json"; then
+    echo "ERROR: cannot save finalized block count report" >&2
+    exit 1
+  fi
+else
+  finalized_count_available=false
+  if [ -s "$tmp_dir/finalized-block-count.json" ] && \
+    mv "$tmp_dir/finalized-block-count.json" "$report_dir/finalized-block-count.json"; then
+    :
+  else
+    printf '{"newly_finalized_blocks_observed_by_all_four_observers":"unavailable","error":"counter failed; see finalized-block-count.error.txt"}\n' \
+      >"$report_dir/finalized-block-count.json"
+  fi
+  if ! cp "$tmp_dir/finalized-block-count.error" "$report_dir/finalized-block-count.error.txt"; then
+    printf '%s\n' 'Counter failed without captured error output.' \
+      >"$report_dir/finalized-block-count.error.txt"
+  fi
+fi
+
 start_epoch="$(cat "$report_dir/start-epoch.txt")"
 end_epoch="$(cat "$report_dir/end-epoch.txt")"
 start_monotonic="$(cat "$report_dir/start-monotonic-seconds.txt")"
@@ -226,31 +264,11 @@ if ! elapsed_seconds="$(awk -v start="$start_monotonic" -v end="$end_monotonic" 
   exit 1
 fi
 printf '%s\n' "$elapsed_seconds" >"$report_dir/elapsed-seconds.txt"
-printf 'Elapsed: %s seconds (started %s, ended %s)\n' \
-  "$elapsed_seconds" "$(cat "$report_dir/start-at-utc.txt")" "$(cat "$report_dir/end-at-utc.txt")"
-
-printf '\n%-22s %14s %14s %14s\n' 'Node' 'Log delta' 'Volume delta' 'Layer delta'
-awk -F '\t' '
-  FNR == 1 {next}
-  FILENAME == ARGV[1] {logs[$1] = $2; volumes[$1] = $3; layers[$1] = $4; next}
-  {printf "%-22s %+14d %+14d %+14d\n", $1, $2 - logs[$1], $3 - volumes[$1], $4 - layers[$1]}
-' "$report_dir/before.tsv" "$report_dir/after.tsv"
-
-printf '\n%-22s %14s %14s\n' 'Observer' 'PoR data delta' 'Runner log delta'
-awk -F '\t' '
-  FNR == 1 {next}
-  FILENAME == ARGV[1] {por[$1] = $2; logs[$1] = $3; next}
-  {printf "%-22s %+14d %+14d\n", $1, $2 - por[$1], $3 - logs[$1]}
-' "$report_dir/before.observers.tsv" "$report_dir/after.observers.tsv"
-
-awk 'NR == 1 {before = $1} NR == 2 {printf "Host free-space delta: %+d bytes\n", $1 - before}' \
-  "$report_dir/before.free-bytes" "$report_dir/after.free-bytes"
-if [ -n "$por_data_root" ]; then
-  before_exchange="$(cat "$report_dir/before.rating-exchange-bytes")"
-  after_exchange="$(cat "$report_dir/after.rating-exchange-bytes")"
-  case "$before_exchange:$after_exchange" in
-    *unavailable*) echo "Shared rating-exchange: unavailable (not present in both snapshots)" ;;
-    *) printf 'Shared rating-exchange delta: %+d bytes\n' "$((after_exchange - before_exchange))" ;;
-  esac
+if ! python3 "$repo_root/docker/scripts/build_four_node_disk_report.py" "$report_dir"; then
+  echo "ERROR: cannot build structured disk growth report in $report_dir" >&2
+  exit 1
 fi
-echo "Full snapshots and Docker image/cache totals: $report_dir"
+echo "Full snapshots and disk growth reports: $report_dir"
+if [ "$finalized_count_available" != true ]; then
+  exit 1
+fi

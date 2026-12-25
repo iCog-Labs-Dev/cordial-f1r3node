@@ -93,30 +93,105 @@ advertises the old `--consensus` flag.
 ## Disk use
 
 The cluster rotates Docker logs at 20 MB per file, with three files per node.
-The named node volumes hold the blockchain data. Measure both while the nodes
-run:
+The sampler requires native Linux, root access to the Docker daemon and its
+host files, GNU `find`, `du`, and `df`, and Python 3. Docker Desktop is not
+supported: the sampler reads Docker's host log files and volume mountpoints
+directly and uses Linux `/proc/uptime`.
+
+Run the sampler with all three positional arguments. The third argument is the
+mandatory PoR observer data root:
 
 ```bash
-docker system df -v
-docker ps --size --filter name=cordial
-sudo sh docker/scripts/measure-four-node-disk.sh 300 \
-  /tmp/cordial-cluster-disk-report "$HOME/cordial-por-four-node"
+por_data_root="$HOME/cordial-por-disk-run"
+report_dir="$(mktemp -d /tmp/cordial-cluster-disk.XXXXXX)"
+sudo sh docker/scripts/measure-four-node-disk.sh 60 "$report_dir" "$por_data_root"
 ```
 
-The third argument is the required PoR observer data root. The script reports
-Docker logs (including rotated files), each node's named `/var/lib/rnode`
-volume, writable layers, free space, and PoR data before and after the interval.
-It reads named-volume usage from Docker's host mountpoint, so nested bind mounts
-inside the container are excluded. The report directory is optional, but pass it
-as the second argument when specifying the observer root. The sampler does not
-stop containers or delete data. It also records each of the four observer
-`por/` directories and `runner.log` files separately. A `rating-exchange`
-directory at the observer root is measured as a shared category, outside the
-individual observer rows. UTC timestamps and epoch values are captured together
-at each boundary; elapsed seconds come from Linux's monotonic `/proc/uptime`
-clock. The timestamps and measured duration are saved with the snapshots. Each
-observer directory and runner log must exist and be readable before sampling
-begins.
+Use a new `report_dir` and supply the existing observer data root in argument
+three. The sampler does not stop containers, start observers, or delete data.
+
+Each `disk-growth-report.json` and `disk-growth-report.txt` output reports
+initial bytes, final bytes, growth, growth per hour, and bytes per finalized
+block where those values are available:
+
+- Each of the five node containers has separate Docker log bytes, including
+  rotated logs; named `/var/lib/rnode` volume bytes; and writable-layer bytes.
+  Volume data is measured at Docker's host mountpoint with a filesystem
+  boundary, so nested container bind mounts are excluded.
+- Each observer has its own allocated `por/` directory bytes and `runner.log`
+  file bytes. Root-level `evidence/` is not included. The observer root's
+  `rating-exchange/`, if present, is a separate shared category and is not
+  assigned to an observer.
+- Docker-root filesystem available bytes are host-wide headroom, not component
+  storage growth. Other host activity can change this measurement.
+- Docker image storage and build cache are reported only when
+  `docker system df --format json` provides an integer byte string such as
+  `123B` in both snapshots. Scaled values such as `1.2MB` are unavailable; the
+  sampler does not convert rounded human-readable sizes. Raw
+  `docker system df -v` output is saved as `before.docker-system-df.txt` and
+  `after.docker-system-df.txt`; the JSON summary and any command errors are
+  saved separately.
+
+No grand total is computed. The host-wide filesystem measure is not additive
+with node or observer data, and shared categories are not assigned to
+individuals. The report does not rank a dominant contributor without a
+controlled comparison. Missing or invalid measurements remain unavailable.
+UTC start/end timestamps are saved; elapsed time uses the monotonic Linux
+clock. `newly_finalized_blocks_observed_by_all_four_observers` counts the
+additional common finalized-hash prefix. Bytes per block is available only
+when that exact count is positive; it is unavailable for a zero or unavailable
+count. Sequential status copies are not atomic, so the common-prefix count may
+lag the most advanced observer slightly. Conflicting or regressing finalized
+sequences make the count unavailable.
+
+### Controlled experiment
+
+Use a fresh chain and a fresh observer data root for each measured run. A
+fresh chain avoids comparing a database that already contains an arbitrary
+history; a fresh observer root avoids carrying old finalized hashes, logs, or
+evidence into the starting state. `just demo-cordial-four-node-cluster-reset`
+removes the cluster's named volumes (`down -v`) and is destructive. Run it
+only when those volumes can be discarded, then start and verify the cluster:
+
+```bash
+just demo-cordial-four-node-cluster-reset
+just demo-cordial-four-node-cluster-up
+just demo-cordial-four-node-cluster-wait
+just demo-cordial-four-node-cluster-verify
+```
+
+Build and verify all four shadow observers with a new data root. Keep the
+harness live so the sampler can take its before and after snapshots. It waits
+for ready status files and agreement before `--stay-live`:
+
+```bash
+cargo build --release -j 1 -p cordial-f1r3node-adapter --bin live_por_shadow
+por_data_root="$(mktemp -d "$HOME/cordial-por-disk.XXXXXX")"
+printf 'Observer data root: %s\n' "$por_data_root"
+python3 docker/scripts/verify-four-node-por-shadow.py \
+  --data-root "$por_data_root" \
+  --binary target/release/live_por_shadow \
+  --skip-node-restart --stay-live
+```
+
+Run the sampler in another terminal after the harness reports four-observer
+agreement and valid statuses. Replace `$por_data_root` below with the exact
+path printed by the harness terminal; shell variables are not shared between
+terminals:
+
+```bash
+report_dir="$(mktemp -d /tmp/cordial-cluster-disk.XXXXXX)"
+sudo sh docker/scripts/measure-four-node-disk.sh 60 "$report_dir" "$por_data_root"
+```
+
+Start with a short interval such as 60 seconds because four observer processes
+can consume substantial memory. Increase the interval only after checking
+host memory and the initial report. `--skip-node-restart` skips the harness's
+Docker validator restart; it does not skip the harness's restart of observer
+1's `live_por_shadow` runner. The runner is restarted once before the harness
+enters stay-live mode, so run the sampler only after the harness has completed
+that recovery check. Stop the harness with Ctrl+C after sampling. Preserve the
+report directory and observer data root for review.
 
 ## Files
 
