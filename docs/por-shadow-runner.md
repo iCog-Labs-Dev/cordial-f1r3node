@@ -348,6 +348,8 @@ After the harness reports agreement, run the disk sampler in a second
 terminal, passing the same printed data-root path as its required third
 argument. The sampler's exact invocation, categories, report files, and
 accounting limits are documented in [`docker/README.md`](../docker/README.md).
+Results from the controlled issue #267 runs are recorded in
+[`four-node-disk-growth-report.md`](four-node-disk-growth-report.md).
 Start with a short interval because four observer processes can consume
 substantial memory. Stop the harness with Ctrl+C after sampling; it then stops
 the observer processes it started. `--skip-node-restart` does not prevent the
