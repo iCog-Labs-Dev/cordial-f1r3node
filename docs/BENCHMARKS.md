@@ -543,15 +543,24 @@ Each wrapper invocation creates `target/benchmark-runs/<UTC-time>-<id>/` with:
 
 - `metadata.json`: commit, dirty-tree state/diff fingerprint, hashes of untracked
   sources, sibling dependency commit/state, Rust/Cargo versions, machine/CPU/memory,
-  selected workloads/environment, exact commands and exit codes.
+  selected workloads/environment, GitHub runner metadata, exact commands and exit codes.
 - Per-target console logs and elapsed time/status, including interrupted targets.
-- For measurement runs, a copy of `target/criterion/`, including HTML, statistics and retained baselines.
-  This tree can contain older cases; logs identify workloads executed by this run.
-  Smoke runs retain metadata/logs only and skip copying existing Criterion reports.
+- `report.html`: a readable summary of this run's Criterion workloads, typical
+  latency estimates and confidence intervals, with links to detailed reports,
+  estimates, logs and the workflow run artifacts when available.
+- For measurement runs, `criterion/` contains this invocation's Criterion HTML,
+  estimates and samples. Named baselines used for a comparison are copied in
+  from the shared target directory. The report only reads this run-scoped tree,
+  so cached results from earlier runs are not presented as current measurements.
+  The shared `target/criterion/` tree is still updated for future Criterion
+  baseline commands and can retain older cases. Smoke runs include the HTML
+  summary but no Criterion measurements.
 
-The wrapper supports `CARGO_TARGET_DIR`; it records this setting and archives its
-Criterion directory. It does not support custom Criterion output-directory options.
-An externally set `CRITERION_HOME` must be unset when using this wrapper.
+The wrapper supports `CARGO_TARGET_DIR`; it records this setting, directs each
+Criterion invocation to the run-scoped report directory, and merges fresh output
+into the shared Criterion directory. It does not support custom Criterion
+output-directory options. An externally set `CRITERION_HOME` must be unset when
+using this wrapper.
 Use a quiet, comparable environment and a pinned toolchain for comparisons.
 No automatic performance threshold is introduced. CI records results; performance
 gates should follow measured noise and an agreed regression policy.
