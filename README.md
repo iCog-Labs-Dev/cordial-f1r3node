@@ -4,7 +4,7 @@
 [![Lean checks](https://github.com/iCog-Labs-Dev/cordial-f1r3node/actions/workflows/lean.yml/badge.svg)](https://github.com/iCog-Labs-Dev/cordial-f1r3node/actions/workflows/lean.yml)
 [![Benchmarks](https://github.com/iCog-Labs-Dev/cordial-f1r3node/actions/workflows/benchmarks.yml/badge.svg?branch=main)](https://github.com/iCog-Labs-Dev/cordial-f1r3node/actions/workflows/benchmarks.yml)
 ![Workspace crates](https://img.shields.io/badge/workspace-5%20crates-287b61)
-![Benchmark targets](https://img.shields.io/badge/bench%20targets-20-b26a35)
+![Benchmark targets](https://img.shields.io/badge/bench%20targets-21-b26a35)
 ![Property suites](https://img.shields.io/badge/property%20suites-5-476b91)
 ![Rust edition](https://img.shields.io/badge/Rust%20edition-2024-555555)
 
