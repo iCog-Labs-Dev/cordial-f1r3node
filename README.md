@@ -82,6 +82,7 @@ shared window, not the entire historical tau order.
 - [Lean verification](lean/README.md): model, proofs, trace replay, and conformance limits.
 - [Application interface](crates/cordial-app-runtime/docs/01-architecture.md): finalized events to app state.
 - [Benchmarks](docs/BENCHMARKS.md): workloads, smoke checks, and reproducible results.
+- [Weekly promotion from dev to main](docs/WEEKLY_PROMOTION.md) covers setup, previews, and recovery.
 
 ## Status
 
