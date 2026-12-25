@@ -1,0 +1,2345 @@
+warning: use of deprecated method `std::sync::atomic::Atomic::<u32>::fetch_update`: renamed to `try_update` for consistency
+    --> /home/elbetel/projects/f1r3node-rust/block-storage/src/rust/dag/block_dag_key_value_storage.rs:1619:45
+     |
+1619 |                 let _ = self.ft_lower_bound.fetch_update(
+     |                                             ^^^^^^^^^^^^
+     |
+     = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+     |
+1619 -                 let _ = self.ft_lower_bound.fetch_update(
+1619 +                 let _ = self.ft_lower_bound.try_update(
+     |
+
+warning: `block-storage` (lib) generated 1 warning (run `cargo fix --lib -p block-storage` to apply 1 suggestion)
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+    --> /home/elbetel/projects/f1r3node-rust/casper/src/rust/blocks/block_processor.rs:1535:52
+     |
+1535 |         let Ok(reserved) = self.settled_admissions.fetch_update(
+     |                                                    ^^^^^^^^^^^^
+     |
+     = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+     |
+1535 -         let Ok(reserved) = self.settled_admissions.fetch_update(
+1535 +         let Ok(reserved) = self.settled_admissions.try_update(
+     |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+    --> /home/elbetel/projects/f1r3node-rust/casper/src/rust/engine/lfs_block_requester.rs:1237:52
+     |
+1237 |                     let _ = response_queue_pending.fetch_update(
+     |                                                    ^^^^^^^^^^^^
+     |
+help: replace the use of the deprecated method
+     |
+1237 -                     let _ = response_queue_pending.fetch_update(
+1237 +                     let _ = response_queue_pending.try_update(
+     |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/elbetel/projects/f1r3node-rust/casper/src/rust/engine/lfs_tuple_space_requester.rs:606:55
+    |
+606 |                     let _ = tuple_space_queue_pending.fetch_update(
+    |                                                       ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+606 -                     let _ = tuple_space_queue_pending.fetch_update(
+606 +                     let _ = tuple_space_queue_pending.try_update(
+    |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/elbetel/projects/f1r3node-rust/casper/src/rust/soak_observer.rs:154:14
+    |
+154 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+    |              ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+154 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+154 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+    |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/elbetel/projects/f1r3node-rust/casper/src/rust/soak_observer.rs:168:14
+    |
+168 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+    |              ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+168 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+168 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+    |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/elbetel/projects/f1r3node-rust/casper/src/rust/soak_observer.rs:205:18
+    |
+205 |                 .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+    |                  ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+205 -                 .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+205 +                 .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+    |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/elbetel/projects/f1r3node-rust/casper/src/rust/engine/initializing.rs:432:68
+    |
+432 | ...                   let _ = self.tuple_space_queue_pending.fetch_update(
+    |                                                              ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+432 -                             let _ = self.tuple_space_queue_pending.fetch_update(
+432 +                             let _ = self.tuple_space_queue_pending.try_update(
+    |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> /home/elbetel/projects/f1r3node-rust/casper/src/rust/engine/initializing.rs:464:70
+    |
+464 | ...                   let _ = self.block_message_queue_pending.fetch_update(
+    |                                                                ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+464 -                             let _ = self.block_message_queue_pending.fetch_update(
+464 +                             let _ = self.block_message_queue_pending.try_update(
+    |
+
+warning: `casper` (lib) generated 8 warnings (run `cargo fix --lib -p casper` to apply 8 suggestions)
+    Finished `bench` profile [optimized] target(s) in 0.33s
+     Running benches/weight_epoch.rs (target/release/build/cordial-f1r3node-adapter/86ebf3216f9ea8ff/out/weight_epoch-86ebf3216f9ea8ff)
+Gnuplot not found, using plotters backend
+v4_no_change: ratings=12 penalties=0 history_blocks=48 weights_changed=false
+Benchmarking weight_epoch/stage/reputation_update/v4_no_change
+Benchmarking weight_epoch/stage/reputation_update/v4_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v4_no_change: Collecting 10 samples in estimated 1.0002 s (147k iterations)
+Benchmarking weight_epoch/stage/reputation_update/v4_no_change: Analyzing
+weight_epoch/stage/reputation_update/v4_no_change
+                        time:   [6.4547 µs 6.8716 µs 7.3598 µs]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/stage/weight_snapshot/v4_no_change
+Benchmarking weight_epoch/stage/weight_snapshot/v4_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v4_no_change: Collecting 10 samples in estimated 1.0000 s (2.5M iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v4_no_change: Analyzing
+weight_epoch/stage/weight_snapshot/v4_no_change
+                        time:   [416.32 ns 432.83 ns 459.08 ns]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/stage/epoch_prepare/v4_no_change
+Benchmarking weight_epoch/stage/epoch_prepare/v4_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_prepare/v4_no_change: Collecting 10 samples in estimated 1.1644 s (165 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v4_no_change: Analyzing
+weight_epoch/stage/epoch_prepare/v4_no_change
+                        time:   [7.0338 ms 7.5108 ms 7.9967 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/epoch_persist/v4_no_change
+Benchmarking weight_epoch/stage/epoch_persist/v4_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v4_no_change: Collecting 10 samples in estimated 1.1276 s (275 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v4_no_change: Analyzing
+weight_epoch/stage/epoch_persist/v4_no_change
+                        time:   [2.4249 ms 2.8223 ms 3.2454 ms]
+Benchmarking weight_epoch/stage/reputation_commit/v4_no_change
+Benchmarking weight_epoch/stage/reputation_commit/v4_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_commit/v4_no_change: Collecting 10 samples in estimated 1.2409 s (110 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v4_no_change: Analyzing
+weight_epoch/stage/reputation_commit/v4_no_change
+                        time:   [4.7310 ms 5.2384 ms 5.5913 ms]
+Benchmarking weight_epoch/stage/epoch_install/v4_no_change
+Benchmarking weight_epoch/stage/epoch_install/v4_no_change: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/stage/epoch_install/v4_no_change: Collecting 10 samples in estimated 1.0747 s (55 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v4_no_change: Analyzing
+weight_epoch/stage/epoch_install/v4_no_change
+                        time:   [10.759 ms 11.283 ms 11.742 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+v4_update: ratings=9 penalties=0 history_blocks=36 weights_changed=true
+Benchmarking weight_epoch/stage/reputation_update/v4_update
+Benchmarking weight_epoch/stage/reputation_update/v4_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v4_update: Collecting 10 samples in estimated 1.0003 s (155k iterations)
+Benchmarking weight_epoch/stage/reputation_update/v4_update: Analyzing
+weight_epoch/stage/reputation_update/v4_update
+                        time:   [5.5623 µs 6.0273 µs 6.5951 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/weight_snapshot/v4_update
+Benchmarking weight_epoch/stage/weight_snapshot/v4_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v4_update: Collecting 10 samples in estimated 1.0000 s (2.5M iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v4_update: Analyzing
+weight_epoch/stage/weight_snapshot/v4_update
+                        time:   [427.68 ns 449.69 ns 468.70 ns]
+Benchmarking weight_epoch/stage/epoch_prepare/v4_update
+Benchmarking weight_epoch/stage/epoch_prepare/v4_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_prepare/v4_update: Collecting 10 samples in estimated 1.0533 s (330 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v4_update: Analyzing
+weight_epoch/stage/epoch_prepare/v4_update
+                        time:   [2.9998 ms 3.1651 ms 3.3402 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking weight_epoch/stage/epoch_persist/v4_update
+Benchmarking weight_epoch/stage/epoch_persist/v4_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v4_update: Collecting 10 samples in estimated 1.2118 s (275 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v4_update: Analyzing
+weight_epoch/stage/epoch_persist/v4_update
+                        time:   [2.3242 ms 2.5855 ms 3.0039 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/reputation_commit/v4_update
+Benchmarking weight_epoch/stage/reputation_commit/v4_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_commit/v4_update: Collecting 10 samples in estimated 1.4198 s (110 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v4_update: Analyzing
+weight_epoch/stage/reputation_commit/v4_update
+                        time:   [5.5579 ms 6.3198 ms 7.0856 ms]
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low mild
+  2 (20.00%) high severe
+Benchmarking weight_epoch/stage/epoch_install/v4_update
+Benchmarking weight_epoch/stage/epoch_install/v4_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_install/v4_update: Collecting 10 samples in estimated 1.1195 s (165 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v4_update: Analyzing
+weight_epoch/stage/epoch_install/v4_update
+                        time:   [4.2897 ms 4.4270 ms 4.5456 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+v4_update_skewed: ratings=9 penalties=0 history_blocks=36 weights_changed=true
+Benchmarking weight_epoch/stage/reputation_update/v4_update_skewed
+Benchmarking weight_epoch/stage/reputation_update/v4_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v4_update_skewed: Collecting 10 samples in estimated 1.0000 s (179k iterations)
+Benchmarking weight_epoch/stage/reputation_update/v4_update_skewed: Analyzing
+weight_epoch/stage/reputation_update/v4_update_skewed
+                        time:   [5.7807 µs 6.9921 µs 9.0305 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/weight_snapshot/v4_update_skewed
+Benchmarking weight_epoch/stage/weight_snapshot/v4_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v4_update_skewed: Collecting 10 samples in estimated 1.0000 s (2.5M iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v4_update_skewed: Analyzing
+weight_epoch/stage/weight_snapshot/v4_update_skewed
+                        time:   [410.79 ns 438.92 ns 477.56 ns]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/epoch_prepare/v4_update_skewed
+Benchmarking weight_epoch/stage/epoch_prepare/v4_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_prepare/v4_update_skewed: Collecting 10 samples in estimated 1.0830 s (385 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v4_update_skewed: Analyzing
+weight_epoch/stage/epoch_prepare/v4_update_skewed
+                        time:   [2.7952 ms 2.9747 ms 3.2433 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/epoch_persist/v4_update_skewed
+Benchmarking weight_epoch/stage/epoch_persist/v4_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v4_update_skewed: Collecting 10 samples in estimated 1.1471 s (220 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v4_update_skewed: Analyzing
+weight_epoch/stage/epoch_persist/v4_update_skewed
+                        time:   [2.4030 ms 2.5923 ms 2.7428 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/reputation_commit/v4_update_skewed
+Benchmarking weight_epoch/stage/reputation_commit/v4_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_commit/v4_update_skewed: Collecting 10 samples in estimated 1.2180 s (110 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v4_update_skewed: Analyzing
+weight_epoch/stage/reputation_commit/v4_update_skewed
+                        time:   [4.6724 ms 5.2400 ms 5.7867 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/epoch_install/v4_update_skewed
+Benchmarking weight_epoch/stage/epoch_install/v4_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_install/v4_update_skewed: Collecting 10 samples in estimated 1.1128 s (165 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v4_update_skewed: Analyzing
+weight_epoch/stage/epoch_install/v4_update_skewed
+                        time:   [4.2926 ms 4.8549 ms 6.0164 ms]
+v4_exclude_1: ratings=12 penalties=1 history_blocks=48 weights_changed=true
+Benchmarking weight_epoch/stage/reputation_update/v4_exclude_1
+Benchmarking weight_epoch/stage/reputation_update/v4_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v4_exclude_1: Collecting 10 samples in estimated 1.0007 s (83k iterations)
+Benchmarking weight_epoch/stage/reputation_update/v4_exclude_1: Analyzing
+weight_epoch/stage/reputation_update/v4_exclude_1
+                        time:   [12.242 µs 12.500 µs 12.708 µs]
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/penalty_admission/v4_exclude_1
+Benchmarking weight_epoch/stage/penalty_admission/v4_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/penalty_admission/v4_exclude_1: Collecting 10 samples in estimated 1.0628 s (660 iterations)
+Benchmarking weight_epoch/stage/penalty_admission/v4_exclude_1: Analyzing
+weight_epoch/stage/penalty_admission/v4_exclude_1
+                        time:   [1.7490 ms 1.9004 ms 2.1123 ms]
+Found 4 outliers among 10 measurements (40.00%)
+  1 (10.00%) low severe
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/weight_snapshot/v4_exclude_1
+Benchmarking weight_epoch/stage/weight_snapshot/v4_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v4_exclude_1: Collecting 10 samples in estimated 1.0000 s (2.4M iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v4_exclude_1: Analyzing
+weight_epoch/stage/weight_snapshot/v4_exclude_1
+                        time:   [444.50 ns 490.61 ns 560.18 ns]
+Benchmarking weight_epoch/stage/epoch_prepare/v4_exclude_1
+Benchmarking weight_epoch/stage/epoch_prepare/v4_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_prepare/v4_exclude_1: Collecting 10 samples in estimated 1.3514 s (165 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v4_exclude_1: Analyzing
+weight_epoch/stage/epoch_prepare/v4_exclude_1
+                        time:   [6.4201 ms 7.2398 ms 8.0769 ms]
+Benchmarking weight_epoch/stage/epoch_persist/v4_exclude_1
+Benchmarking weight_epoch/stage/epoch_persist/v4_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v4_exclude_1: Collecting 10 samples in estimated 1.0436 s (275 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v4_exclude_1: Analyzing
+weight_epoch/stage/epoch_persist/v4_exclude_1
+                        time:   [2.4267 ms 2.7178 ms 3.1228 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/reputation_commit/v4_exclude_1
+Benchmarking weight_epoch/stage/reputation_commit/v4_exclude_1: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.3s or enable flat sampling.
+Benchmarking weight_epoch/stage/reputation_commit/v4_exclude_1: Collecting 10 samples in estimated 1.2605 s (55 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v4_exclude_1: Analyzing
+weight_epoch/stage/reputation_commit/v4_exclude_1
+                        time:   [5.0323 ms 5.6154 ms 6.3229 ms]
+Benchmarking weight_epoch/stage/epoch_install/v4_exclude_1
+Benchmarking weight_epoch/stage/epoch_install/v4_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_install/v4_exclude_1: Collecting 10 samples in estimated 1.9715 s (110 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v4_exclude_1: Analyzing
+weight_epoch/stage/epoch_install/v4_exclude_1
+                        time:   [9.7149 ms 10.272 ms 11.061 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+v4_exclude_2: ratings=12 penalties=2 history_blocks=48 weights_changed=true
+Benchmarking weight_epoch/stage/reputation_update/v4_exclude_2
+Benchmarking weight_epoch/stage/reputation_update/v4_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v4_exclude_2: Collecting 10 samples in estimated 1.0003 s (70k iterations)
+Benchmarking weight_epoch/stage/reputation_update/v4_exclude_2: Analyzing
+weight_epoch/stage/reputation_update/v4_exclude_2
+                        time:   [14.638 µs 15.539 µs 16.114 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/penalty_admission/v4_exclude_2
+Benchmarking weight_epoch/stage/penalty_admission/v4_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/penalty_admission/v4_exclude_2: Collecting 10 samples in estimated 1.1038 s (385 iterations)
+Benchmarking weight_epoch/stage/penalty_admission/v4_exclude_2: Analyzing
+weight_epoch/stage/penalty_admission/v4_exclude_2
+                        time:   [2.9361 ms 3.6416 ms 4.1630 ms]
+Benchmarking weight_epoch/stage/weight_snapshot/v4_exclude_2
+Benchmarking weight_epoch/stage/weight_snapshot/v4_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v4_exclude_2: Collecting 10 samples in estimated 1.0000 s (2.3M iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v4_exclude_2: Analyzing
+weight_epoch/stage/weight_snapshot/v4_exclude_2
+                        time:   [412.00 ns 444.85 ns 516.46 ns]
+Benchmarking weight_epoch/stage/epoch_prepare/v4_exclude_2
+Benchmarking weight_epoch/stage/epoch_prepare/v4_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_prepare/v4_exclude_2: Collecting 10 samples in estimated 1.2881 s (165 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v4_exclude_2: Analyzing
+weight_epoch/stage/epoch_prepare/v4_exclude_2
+                        time:   [6.5781 ms 7.6527 ms 8.2395 ms]
+Benchmarking weight_epoch/stage/epoch_persist/v4_exclude_2
+Benchmarking weight_epoch/stage/epoch_persist/v4_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v4_exclude_2: Collecting 10 samples in estimated 1.2300 s (220 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v4_exclude_2: Analyzing
+weight_epoch/stage/epoch_persist/v4_exclude_2
+                        time:   [2.3430 ms 2.7053 ms 3.2080 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/reputation_commit/v4_exclude_2
+Benchmarking weight_epoch/stage/reputation_commit/v4_exclude_2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.9s or enable flat sampling.
+Benchmarking weight_epoch/stage/reputation_commit/v4_exclude_2: Collecting 10 samples in estimated 1.9355 s (55 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v4_exclude_2: Analyzing
+weight_epoch/stage/reputation_commit/v4_exclude_2
+                        time:   [22.528 ms 25.724 ms 28.913 ms]
+Benchmarking weight_epoch/stage/epoch_install/v4_exclude_2
+Benchmarking weight_epoch/stage/epoch_install/v4_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_install/v4_exclude_2: Collecting 10 samples in estimated 1.9294 s (110 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v4_exclude_2: Analyzing
+weight_epoch/stage/epoch_install/v4_exclude_2
+                        time:   [10.078 ms 11.170 ms 12.870 ms]
+v10_no_change: ratings=90 penalties=0 history_blocks=120 weights_changed=false
+Benchmarking weight_epoch/stage/reputation_update/v10_no_change
+Benchmarking weight_epoch/stage/reputation_update/v10_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v10_no_change: Collecting 10 samples in estimated 1.0031 s (9955 iterations)
+Benchmarking weight_epoch/stage/reputation_update/v10_no_change: Analyzing
+weight_epoch/stage/reputation_update/v10_no_change
+                        time:   [86.995 µs 95.859 µs 105.57 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/weight_snapshot/v10_no_change
+Benchmarking weight_epoch/stage/weight_snapshot/v10_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v10_no_change: Collecting 10 samples in estimated 1.0000 s (697k iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v10_no_change: Analyzing
+weight_epoch/stage/weight_snapshot/v10_no_change
+                        time:   [1.3844 µs 1.5091 µs 1.5945 µs]
+Benchmarking weight_epoch/stage/epoch_prepare/v10_no_change
+Benchmarking weight_epoch/stage/epoch_prepare/v10_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_prepare/v10_no_change: Collecting 10 samples in estimated 1.4109 s (30 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v10_no_change: Analyzing
+weight_epoch/stage/epoch_prepare/v10_no_change
+                        time:   [46.689 ms 49.479 ms 52.494 ms]
+Benchmarking weight_epoch/stage/epoch_persist/v10_no_change
+Benchmarking weight_epoch/stage/epoch_persist/v10_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v10_no_change: Collecting 10 samples in estimated 1.0967 s (275 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v10_no_change: Analyzing
+weight_epoch/stage/epoch_persist/v10_no_change
+                        time:   [2.0708 ms 2.3659 ms 2.8222 ms]
+Benchmarking weight_epoch/stage/reputation_commit/v10_no_change
+Benchmarking weight_epoch/stage/reputation_commit/v10_no_change: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_commit/v10_no_change: Collecting 10 samples in estimated 1.0370 s (110 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v10_no_change: Analyzing
+weight_epoch/stage/reputation_commit/v10_no_change
+                        time:   [4.6858 ms 4.9919 ms 5.2834 ms]
+Benchmarking weight_epoch/stage/epoch_install/v10_no_change
+Benchmarking weight_epoch/stage/epoch_install/v10_no_change: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s.
+Benchmarking weight_epoch/stage/epoch_install/v10_no_change: Collecting 10 samples in estimated 1.2209 s (10 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v10_no_change: Analyzing
+weight_epoch/stage/epoch_install/v10_no_change
+                        time:   [65.152 ms 69.465 ms 75.048 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+v10_update: ratings=81 penalties=0 history_blocks=108 weights_changed=true
+Benchmarking weight_epoch/stage/reputation_update/v10_update
+Benchmarking weight_epoch/stage/reputation_update/v10_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v10_update: Collecting 10 samples in estimated 1.0032 s (16k iterations)
+Benchmarking weight_epoch/stage/reputation_update/v10_update: Analyzing
+weight_epoch/stage/reputation_update/v10_update
+                        time:   [54.406 µs 58.843 µs 63.854 µs]
+Benchmarking weight_epoch/stage/weight_snapshot/v10_update
+Benchmarking weight_epoch/stage/weight_snapshot/v10_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v10_update: Collecting 10 samples in estimated 1.0000 s (666k iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v10_update: Analyzing
+weight_epoch/stage/weight_snapshot/v10_update
+                        time:   [1.4032 µs 1.4723 µs 1.5622 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/epoch_prepare/v10_update
+Benchmarking weight_epoch/stage/epoch_prepare/v10_update: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.0s or enable flat sampling.
+Benchmarking weight_epoch/stage/epoch_prepare/v10_update: Collecting 10 samples in estimated 1.9946 s (55 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v10_update: Analyzing
+weight_epoch/stage/epoch_prepare/v10_update
+                        time:   [35.431 ms 43.924 ms 49.973 ms]
+Benchmarking weight_epoch/stage/epoch_persist/v10_update
+Benchmarking weight_epoch/stage/epoch_persist/v10_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v10_update: Collecting 10 samples in estimated 1.1980 s (275 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v10_update: Analyzing
+weight_epoch/stage/epoch_persist/v10_update
+                        time:   [1.9994 ms 2.4104 ms 2.8921 ms]
+Benchmarking weight_epoch/stage/reputation_commit/v10_update
+Benchmarking weight_epoch/stage/reputation_commit/v10_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_commit/v10_update: Collecting 10 samples in estimated 1.4970 s (110 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v10_update: Analyzing
+weight_epoch/stage/reputation_commit/v10_update
+                        time:   [5.0414 ms 5.4951 ms 6.0459 ms]
+Benchmarking weight_epoch/stage/epoch_install/v10_update
+Benchmarking weight_epoch/stage/epoch_install/v10_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_install/v10_update: Collecting 10 samples in estimated 1.8524 s (20 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v10_update: Analyzing
+weight_epoch/stage/epoch_install/v10_update
+                        time:   [54.079 ms 58.912 ms 64.605 ms]
+v10_update_skewed: ratings=81 penalties=0 history_blocks=108 weights_changed=true
+Benchmarking weight_epoch/stage/reputation_update/v10_update_skewed
+Benchmarking weight_epoch/stage/reputation_update/v10_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v10_update_skewed: Collecting 10 samples in estimated 1.0011 s (11k iterations)
+Benchmarking weight_epoch/stage/reputation_update/v10_update_skewed: Analyzing
+weight_epoch/stage/reputation_update/v10_update_skewed
+                        time:   [68.660 µs 72.357 µs 78.479 µs]
+Benchmarking weight_epoch/stage/weight_snapshot/v10_update_skewed
+Benchmarking weight_epoch/stage/weight_snapshot/v10_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v10_update_skewed: Collecting 10 samples in estimated 1.0000 s (735k iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v10_update_skewed: Analyzing
+weight_epoch/stage/weight_snapshot/v10_update_skewed
+                        time:   [1.3775 µs 1.5207 µs 1.6856 µs]
+Benchmarking weight_epoch/stage/epoch_prepare/v10_update_skewed
+Benchmarking weight_epoch/stage/epoch_prepare/v10_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_prepare/v10_update_skewed: Collecting 10 samples in estimated 1.1045 s (30 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v10_update_skewed: Analyzing
+weight_epoch/stage/epoch_prepare/v10_update_skewed
+                        time:   [34.575 ms 37.126 ms 40.306 ms]
+Benchmarking weight_epoch/stage/epoch_persist/v10_update_skewed
+Benchmarking weight_epoch/stage/epoch_persist/v10_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v10_update_skewed: Collecting 10 samples in estimated 1.1337 s (275 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v10_update_skewed: Analyzing
+weight_epoch/stage/epoch_persist/v10_update_skewed
+                        time:   [1.9431 ms 2.0950 ms 2.3736 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/reputation_commit/v10_update_skewed
+Benchmarking weight_epoch/stage/reputation_commit/v10_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_commit/v10_update_skewed: Collecting 10 samples in estimated 1.1914 s (110 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v10_update_skewed: Analyzing
+weight_epoch/stage/reputation_commit/v10_update_skewed
+                        time:   [4.7809 ms 5.4803 ms 6.1453 ms]
+Benchmarking weight_epoch/stage/epoch_install/v10_update_skewed
+Benchmarking weight_epoch/stage/epoch_install/v10_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_install/v10_update_skewed: Collecting 10 samples in estimated 1.9065 s (20 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v10_update_skewed: Analyzing
+weight_epoch/stage/epoch_install/v10_update_skewed
+                        time:   [49.908 ms 52.694 ms 55.786 ms]
+v10_exclude_1: ratings=90 penalties=1 history_blocks=120 weights_changed=true
+Benchmarking weight_epoch/stage/reputation_update/v10_exclude_1
+Benchmarking weight_epoch/stage/reputation_update/v10_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v10_exclude_1: Collecting 10 samples in estimated 1.0006 s (16k iterations)
+Benchmarking weight_epoch/stage/reputation_update/v10_exclude_1: Analyzing
+weight_epoch/stage/reputation_update/v10_exclude_1
+                        time:   [57.936 µs 59.270 µs 60.951 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/penalty_admission/v10_exclude_1
+Benchmarking weight_epoch/stage/penalty_admission/v10_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/penalty_admission/v10_exclude_1: Collecting 10 samples in estimated 1.0225 s (550 iterations)
+Benchmarking weight_epoch/stage/penalty_admission/v10_exclude_1: Analyzing
+weight_epoch/stage/penalty_admission/v10_exclude_1
+                        time:   [1.7537 ms 1.8287 ms 1.9634 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/weight_snapshot/v10_exclude_1
+Benchmarking weight_epoch/stage/weight_snapshot/v10_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v10_exclude_1: Collecting 10 samples in estimated 1.0000 s (732k iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v10_exclude_1: Analyzing
+weight_epoch/stage/weight_snapshot/v10_exclude_1
+                        time:   [1.3488 µs 1.4247 µs 1.5090 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/epoch_prepare/v10_exclude_1
+Benchmarking weight_epoch/stage/epoch_prepare/v10_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_prepare/v10_exclude_1: Collecting 10 samples in estimated 1.4127 s (30 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v10_exclude_1: Analyzing
+weight_epoch/stage/epoch_prepare/v10_exclude_1
+                        time:   [48.033 ms 50.957 ms 54.051 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/epoch_persist/v10_exclude_1
+Benchmarking weight_epoch/stage/epoch_persist/v10_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v10_exclude_1: Collecting 10 samples in estimated 1.0707 s (220 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v10_exclude_1: Analyzing
+weight_epoch/stage/epoch_persist/v10_exclude_1
+                        time:   [5.3668 ms 9.5708 ms 11.659 ms]
+Benchmarking weight_epoch/stage/reputation_commit/v10_exclude_1
+Benchmarking weight_epoch/stage/reputation_commit/v10_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_commit/v10_exclude_1: Collecting 10 samples in estimated 1.1286 s (110 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v10_exclude_1: Analyzing
+weight_epoch/stage/reputation_commit/v10_exclude_1
+                        time:   [4.4675 ms 4.9160 ms 5.5322 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/epoch_install/v10_exclude_1
+Benchmarking weight_epoch/stage/epoch_install/v10_exclude_1: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s.
+Benchmarking weight_epoch/stage/epoch_install/v10_exclude_1: Collecting 10 samples in estimated 1.2216 s (10 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v10_exclude_1: Analyzing
+weight_epoch/stage/epoch_install/v10_exclude_1
+                        time:   [69.557 ms 84.498 ms 105.51 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+v10_exclude_2: ratings=90 penalties=2 history_blocks=120 weights_changed=true
+Benchmarking weight_epoch/stage/reputation_update/v10_exclude_2
+Benchmarking weight_epoch/stage/reputation_update/v10_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_update/v10_exclude_2: Collecting 10 samples in estimated 1.0038 s (14k iterations)
+Benchmarking weight_epoch/stage/reputation_update/v10_exclude_2: Analyzing
+weight_epoch/stage/reputation_update/v10_exclude_2
+                        time:   [70.887 µs 73.756 µs 77.664 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/penalty_admission/v10_exclude_2
+Benchmarking weight_epoch/stage/penalty_admission/v10_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/penalty_admission/v10_exclude_2: Collecting 10 samples in estimated 1.0590 s (275 iterations)
+Benchmarking weight_epoch/stage/penalty_admission/v10_exclude_2: Analyzing
+weight_epoch/stage/penalty_admission/v10_exclude_2
+                        time:   [3.5813 ms 3.7548 ms 4.0300 ms]
+Benchmarking weight_epoch/stage/weight_snapshot/v10_exclude_2
+Benchmarking weight_epoch/stage/weight_snapshot/v10_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/weight_snapshot/v10_exclude_2: Collecting 10 samples in estimated 1.0001 s (614k iterations)
+Benchmarking weight_epoch/stage/weight_snapshot/v10_exclude_2: Analyzing
+weight_epoch/stage/weight_snapshot/v10_exclude_2
+                        time:   [1.3943 µs 1.5715 µs 1.7879 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/epoch_prepare/v10_exclude_2
+Benchmarking weight_epoch/stage/epoch_prepare/v10_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_prepare/v10_exclude_2: Collecting 10 samples in estimated 1.0641 s (20 iterations)
+Benchmarking weight_epoch/stage/epoch_prepare/v10_exclude_2: Analyzing
+weight_epoch/stage/epoch_prepare/v10_exclude_2
+                        time:   [45.751 ms 49.504 ms 54.972 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/stage/epoch_persist/v10_exclude_2
+Benchmarking weight_epoch/stage/epoch_persist/v10_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/epoch_persist/v10_exclude_2: Collecting 10 samples in estimated 1.1352 s (330 iterations)
+Benchmarking weight_epoch/stage/epoch_persist/v10_exclude_2: Analyzing
+weight_epoch/stage/epoch_persist/v10_exclude_2
+                        time:   [1.7182 ms 1.9083 ms 2.0938 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/stage/reputation_commit/v10_exclude_2
+Benchmarking weight_epoch/stage/reputation_commit/v10_exclude_2: Warming up for 300.00 ms
+Benchmarking weight_epoch/stage/reputation_commit/v10_exclude_2: Collecting 10 samples in estimated 1.0741 s (110 iterations)
+Benchmarking weight_epoch/stage/reputation_commit/v10_exclude_2: Analyzing
+weight_epoch/stage/reputation_commit/v10_exclude_2
+                        time:   [4.1215 ms 4.4376 ms 4.6671 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) low mild
+Benchmarking weight_epoch/stage/epoch_install/v10_exclude_2
+Benchmarking weight_epoch/stage/epoch_install/v10_exclude_2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s.
+Benchmarking weight_epoch/stage/epoch_install/v10_exclude_2: Collecting 10 samples in estimated 1.1257 s (10 iterations)
+Benchmarking weight_epoch/stage/epoch_install/v10_exclude_2: Analyzing
+weight_epoch/stage/epoch_install/v10_exclude_2
+                        time:   [62.234 ms 63.406 ms 64.735 ms]
+
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r4
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r4: Warming up for 300.00 ms
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r4: Collecting 10 samples in estimated 1.0002 s (291k iterations)
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r4: Analyzing
+weight_epoch/rating_volume/ratings_to_weights/v4_r4
+                        time:   [4.5340 µs 5.0098 µs 5.8248 µs]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r8
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r8: Warming up for 300.00 ms
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r8: Collecting 10 samples in estimated 1.0002 s (188k iterations)
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r8: Analyzing
+weight_epoch/rating_volume/ratings_to_weights/v4_r8
+                        time:   [5.0362 µs 5.3417 µs 5.5556 µs]
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r9
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r9: Warming up for 300.00 ms
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r9: Collecting 10 samples in estimated 1.0002 s (182k iterations)
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v4_r9: Analyzing
+weight_epoch/rating_volume/ratings_to_weights/v4_r9
+                        time:   [5.7231 µs 6.1311 µs 6.5514 µs]
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r10
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r10: Warming up for 300.00 ms
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r10: Collecting 10 samples in estimated 1.0005 s (97k iterations)
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r10: Analyzing
+weight_epoch/rating_volume/ratings_to_weights/v10_r10
+                        time:   [8.5862 µs 9.2161 µs 9.8041 µs]
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r50
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r50: Warming up for 300.00 ms
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r50: Collecting 10 samples in estimated 1.0013 s (28k iterations)
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r50: Analyzing
+weight_epoch/rating_volume/ratings_to_weights/v10_r50
+                        time:   [35.902 µs 41.001 µs 43.290 µs]
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r81
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r81: Warming up for 300.00 ms
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r81: Collecting 10 samples in estimated 1.0030 s (17k iterations)
+Benchmarking weight_epoch/rating_volume/ratings_to_weights/v10_r81: Analyzing
+weight_epoch/rating_volume/ratings_to_weights/v10_r81
+                        time:   [51.509 µs 53.568 µs 57.490 µs]
+
+Benchmarking weight_epoch/ordering/old_weights_first/v4_no_change_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v4_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_first/v4_no_change_w2: Collecting 10 samples in estimated 1.6735 s (20 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_no_change_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v4_no_change_w2
+                        time:   [16.919 ms 18.651 ms 20.809 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_no_change_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_no_change_w2: Collecting 10 samples in estimated 1.0007 s (63k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_no_change_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_no_change_w2
+                        time:   [15.254 µs 16.245 µs 18.025 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v4_no_change_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v4_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_first/v4_no_change_w2: Collecting 10 samples in estimated 1.2718 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_no_change_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v4_no_change_w2
+                        time:   [15.845 ms 17.078 ms 18.531 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_no_change_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_no_change_w2: Collecting 10 samples in estimated 1.6667 s (110 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_no_change_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_no_change_w2
+                        time:   [15.311 ms 15.685 ms 15.947 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w2: Collecting 10 samples in estimated 1.0607 s (440 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w2
+                        time:   [2.2648 ms 2.4244 ms 2.5641 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w2: Collecting 10 samples in estimated 1.0583 s (495 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w2
+                        time:   [2.0790 ms 2.1721 ms 2.3755 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w2: Collecting 10 samples in estimated 1.6223 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w2
+                        time:   [2.1578 ms 2.5170 ms 2.9347 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w2: Collecting 10 samples in estimated 1.0551 s (440 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w2
+                        time:   [2.3010 ms 2.3661 ms 2.4426 ms]
+Benchmarking weight_epoch/ordering/old_weights_first/v4_no_change_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v4_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_first/v4_no_change_w6: Collecting 10 samples in estimated 1.1813 s (20 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_no_change_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v4_no_change_w6
+                        time:   [29.085 ms 29.833 ms 30.675 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_no_change_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_no_change_w6: Collecting 10 samples in estimated 1.0005 s (44k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_no_change_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_no_change_w6
+                        time:   [20.742 µs 21.196 µs 21.744 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v4_no_change_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v4_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_first/v4_no_change_w6: Collecting 10 samples in estimated 1.7561 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_no_change_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v4_no_change_w6
+                        time:   [37.407 ms 40.327 ms 43.575 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_no_change_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_no_change_w6: Collecting 10 samples in estimated 1.2611 s (30 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_no_change_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_no_change_w6
+                        time:   [39.279 ms 42.111 ms 45.423 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w6: Collecting 10 samples in estimated 1.1931 s (330 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_no_change_w6
+                        time:   [3.9478 ms 4.2865 ms 4.5619 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w6: Collecting 10 samples in estimated 1.1124 s (275 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_no_change_w6
+                        time:   [3.9428 ms 4.8955 ms 5.8461 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w6: Collecting 10 samples in estimated 1.2311 s (30 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_no_change_w6
+                        time:   [3.8516 ms 4.5401 ms 5.4638 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w6: Collecting 10 samples in estimated 1.0258 s (275 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_no_change_w6
+                        time:   [3.6778 ms 3.8557 ms 4.1559 ms]
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_w2: Collecting 10 samples in estimated 1.1271 s (55 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v4_update_w2
+                        time:   [6.2004 ms 6.6901 ms 7.2120 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_w2: Collecting 10 samples in estimated 1.0003 s (64k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_update_w2
+                        time:   [14.471 µs 14.603 µs 14.841 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_w2: Collecting 10 samples in estimated 1.1744 s (30 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v4_update_w2
+                        time:   [9.4544 ms 10.696 ms 12.263 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_w2: Collecting 10 samples in estimated 1.1319 s (110 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_update_w2
+                        time:   [8.7408 ms 9.1898 ms 9.5251 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_w2: Collecting 10 samples in estimated 1.1990 s (275 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_update_w2
+                        time:   [2.4095 ms 2.7661 ms 3.2274 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_w2: Collecting 10 samples in estimated 1.0412 s (660 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_update_w2
+                        time:   [1.7607 ms 1.8990 ms 2.0179 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w2: Collecting 10 samples in estimated 1.6862 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w2
+                        time:   [6.9172 ms 7.2069 ms 7.5638 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w2: Collecting 10 samples in estimated 1.0326 s (550 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w2
+                        time:   [1.7745 ms 1.8911 ms 2.0506 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_w6: Collecting 10 samples in estimated 1.4051 s (30 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v4_update_w6
+                        time:   [24.751 ms 26.573 ms 28.480 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_w6: Collecting 10 samples in estimated 1.0005 s (47k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_update_w6
+                        time:   [19.478 µs 20.885 µs 22.498 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_w6: Collecting 10 samples in estimated 1.2205 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v4_update_w6
+                        time:   [26.002 ms 27.450 ms 29.361 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.4s or enable flat sampling.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_w6: Collecting 10 samples in estimated 1.4467 s (55 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_update_w6
+                        time:   [47.829 ms 60.235 ms 72.574 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_w6: Collecting 10 samples in estimated 1.0953 s (330 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_update_w6
+                        time:   [3.2681 ms 3.3723 ms 3.4728 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_w6: Collecting 10 samples in estimated 1.0035 s (330 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_update_w6
+                        time:   [2.9576 ms 3.0410 ms 3.1944 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w6: Collecting 10 samples in estimated 1.1268 s (20 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_w6
+                        time:   [40.922 ms 43.010 ms 45.445 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w6: Collecting 10 samples in estimated 1.0191 s (330 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_update_w6
+                        time:   [3.0391 ms 3.1047 ms 3.1948 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_skewed_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_skewed_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.4s or enable flat sampling.
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_skewed_w2: Collecting 10 samples in estimated 1.3712 s (55 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_skewed_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v4_update_skewed_w2
+                        time:   [5.8821 ms 5.9458 ms 6.0295 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w2: Collecting 10 samples in estimated 1.0002 s (54k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w2
+                        time:   [22.243 µs 25.688 µs 30.106 µs]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_skewed_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_skewed_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.9s or enable flat sampling.
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_skewed_w2: Collecting 10 samples in estimated 1.8502 s (55 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_skewed_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v4_update_skewed_w2
+                        time:   [15.811 ms 17.573 ms 18.493 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w2: Collecting 10 samples in estimated 1.0486 s (110 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w2
+                        time:   [8.5770 ms 9.1773 ms 9.6191 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w2: Collecting 10 samples in estimated 1.0473 s (550 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w2
+                        time:   [1.7144 ms 1.8080 ms 1.9556 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w2: Collecting 10 samples in estimated 1.0032 s (660 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w2
+                        time:   [1.5123 ms 1.6046 ms 1.6666 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w2: Collecting 10 samples in estimated 1.4457 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w2
+                        time:   [6.4521 ms 7.1085 ms 7.7252 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w2: Collecting 10 samples in estimated 1.0596 s (660 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w2
+                        time:   [1.5665 ms 2.2484 ms 2.5604 ms]
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_skewed_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_skewed_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_skewed_w6: Collecting 10 samples in estimated 1.0309 s (20 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_update_skewed_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v4_update_skewed_w6
+                        time:   [39.707 ms 40.965 ms 42.342 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w6: Collecting 10 samples in estimated 1.0006 s (49k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_update_skewed_w6
+                        time:   [22.505 µs 25.014 µs 28.722 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_skewed_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_skewed_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_skewed_w6: Collecting 10 samples in estimated 1.1282 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_update_skewed_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v4_update_skewed_w6
+                        time:   [26.025 ms 26.986 ms 28.069 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.6s or enable flat sampling.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w6: Collecting 10 samples in estimated 1.6402 s (55 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_update_skewed_w6
+                        time:   [46.211 ms 52.896 ms 56.502 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w6: Collecting 10 samples in estimated 1.0909 s (330 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_update_skewed_w6
+                        time:   [2.9916 ms 3.0872 ms 3.2227 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w6: Collecting 10 samples in estimated 1.0114 s (330 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_update_skewed_w6
+                        time:   [3.0902 ms 3.2791 ms 3.4518 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w6: Collecting 10 samples in estimated 1.1696 s (20 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_update_skewed_w6
+                        time:   [26.642 ms 27.930 ms 29.244 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w6: Collecting 10 samples in estimated 1.1489 s (330 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_update_skewed_w6
+                        time:   [3.2106 ms 3.3575 ms 3.5384 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_1_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_1_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.6s or enable flat sampling.
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_1_w2: Collecting 10 samples in estimated 1.5842 s (55 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_1_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v4_exclude_1_w2
+                        time:   [8.2480 ms 8.9738 ms 9.9204 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w2: Collecting 10 samples in estimated 1.0002 s (62k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w2
+                        time:   [14.815 µs 15.687 µs 16.426 µs]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_1_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_1_w2: Collecting 10 samples in estimated 1.2583 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_1_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v4_exclude_1_w2
+                        time:   [14.104 ms 16.121 ms 18.553 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w2: Collecting 10 samples in estimated 1.6374 s (110 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w2
+                        time:   [13.433 ms 14.833 ms 16.831 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w2: Collecting 10 samples in estimated 1.0058 s (605 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w2
+                        time:   [1.4500 ms 1.4742 ms 1.5241 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w2: Collecting 10 samples in estimated 1.0485 s (660 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w2
+                        time:   [1.5192 ms 1.5881 ms 1.6640 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w2: Collecting 10 samples in estimated 1.1836 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w2
+                        time:   [10.173 ms 10.596 ms 11.296 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w2: Collecting 10 samples in estimated 1.0155 s (605 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w2
+                        time:   [1.7003 ms 1.7483 ms 1.8074 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_1_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_1_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_1_w6: Collecting 10 samples in estimated 1.4696 s (30 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_1_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v4_exclude_1_w6
+                        time:   [32.008 ms 34.633 ms 36.747 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low severe
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w6: Collecting 10 samples in estimated 1.0006 s (49k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_exclude_1_w6
+                        time:   [20.477 µs 21.990 µs 23.487 µs]
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_1_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_1_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_1_w6: Collecting 10 samples in estimated 1.6441 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_1_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v4_exclude_1_w6
+                        time:   [30.846 ms 33.317 ms 35.934 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.6s or enable flat sampling.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w6: Collecting 10 samples in estimated 1.6421 s (55 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_exclude_1_w6
+                        time:   [29.938 ms 34.473 ms 38.624 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w6: Collecting 10 samples in estimated 1.1272 s (440 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_1_w6
+                        time:   [2.4643 ms 2.5193 ms 2.5816 ms]
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low mild
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w6: Collecting 10 samples in estimated 1.0591 s (385 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_1_w6
+                        time:   [2.2311 ms 2.4262 ms 2.6635 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w6: Collecting 10 samples in estimated 1.3884 s (30 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_1_w6
+                        time:   [22.473 ms 24.197 ms 26.476 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w6: Collecting 10 samples in estimated 1.1019 s (440 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_1_w6
+                        time:   [2.3236 ms 2.4769 ms 2.7709 ms]
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_2_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_2_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.6s or enable flat sampling.
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_2_w2: Collecting 10 samples in estimated 1.6363 s (55 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_2_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v4_exclude_2_w2
+                        time:   [5.5090 ms 5.9580 ms 6.6982 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w2: Collecting 10 samples in estimated 1.0002 s (72k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w2
+                        time:   [12.783 µs 13.821 µs 15.229 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_2_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_2_w2: Collecting 10 samples in estimated 1.0983 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_2_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v4_exclude_2_w2
+                        time:   [14.074 ms 16.392 ms 19.971 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w2: Collecting 10 samples in estimated 1.4715 s (110 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w2
+                        time:   [13.366 ms 13.666 ms 14.025 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w2: Collecting 10 samples in estimated 1.0402 s (330 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w2
+                        time:   [2.6972 ms 2.7636 ms 2.8669 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w2: Collecting 10 samples in estimated 1.0077 s (1045 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w2
+                        time:   [973.41 µs 1.0617 ms 1.1524 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w2: Collecting 10 samples in estimated 1.8313 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w2
+                        time:   [8.7219 ms 10.940 ms 13.760 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w2: Collecting 10 samples in estimated 1.0220 s (990 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w2
+                        time:   [1.0440 ms 1.0873 ms 1.1373 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_2_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.5s or enable flat sampling.
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_2_w6: Collecting 10 samples in estimated 1.5426 s (55 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v4_exclude_2_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v4_exclude_2_w6
+                        time:   [6.8400 ms 7.2933 ms 7.8348 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w6: Collecting 10 samples in estimated 1.0001 s (62k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v4_exclude_2_w6
+                        time:   [14.151 µs 15.071 µs 17.042 µs]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_2_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_2_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_2_w6: Collecting 10 samples in estimated 1.1713 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v4_exclude_2_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v4_exclude_2_w6
+                        time:   [17.983 ms 19.547 ms 21.562 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w6: Collecting 10 samples in estimated 1.1067 s (55 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v4_exclude_2_w6
+                        time:   [18.172 ms 18.579 ms 19.459 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w6: Collecting 10 samples in estimated 1.2020 s (220 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v4_exclude_2_w6
+                        time:   [4.7794 ms 4.8485 ms 4.9374 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w6: Collecting 10 samples in estimated 1.0566 s (770 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v4_exclude_2_w6
+                        time:   [1.3380 ms 1.3819 ms 1.4530 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.4s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w6: Collecting 10 samples in estimated 1.4407 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v4_exclude_2_w6
+                        time:   [14.315 ms 14.646 ms 14.962 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w6: Collecting 10 samples in estimated 1.0162 s (770 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v4_exclude_2_w6
+                        time:   [1.3139 ms 1.3296 ms 1.3488 ms]
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low mild
+  2 (20.00%) high severe
+Benchmarking weight_epoch/ordering/old_weights_first/v10_no_change_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v10_no_change_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.6s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_no_change_w2: Collecting 10 samples in estimated 2.5708 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_no_change_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v10_no_change_w2
+                        time:   [112.38 ms 122.98 ms 136.07 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_no_change_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_no_change_w2: Collecting 10 samples in estimated 1.0008 s (23k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_no_change_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_no_change_w2
+                        time:   [37.090 µs 38.142 µs 38.984 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v10_no_change_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v10_no_change_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 3.2s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_no_change_w2: Collecting 10 samples in estimated 3.1533 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_no_change_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v10_no_change_w2
+                        time:   [125.62 ms 149.55 ms 173.58 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_no_change_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_no_change_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.7s.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_no_change_w2: Collecting 10 samples in estimated 1.6791 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_no_change_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_no_change_w2
+                        time:   [168.23 ms 188.77 ms 210.79 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w2: Collecting 10 samples in estimated 1.1282 s (30 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w2
+                        time:   [28.989 ms 33.673 ms 41.565 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.3s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w2: Collecting 10 samples in estimated 1.2772 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w2
+                        time:   [17.581 ms 18.017 ms 18.670 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w2: Collecting 10 samples in estimated 1.9490 s (20 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w2
+                        time:   [17.679 ms 18.367 ms 19.363 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w2: Collecting 10 samples in estimated 1.0629 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w2
+                        time:   [18.977 ms 20.073 ms 21.562 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_first/v10_no_change_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v10_no_change_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 3.5s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_no_change_w6: Collecting 10 samples in estimated 3.5269 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_no_change_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v10_no_change_w6
+                        time:   [212.66 ms 225.13 ms 239.72 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_no_change_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_no_change_w6: Collecting 10 samples in estimated 1.0011 s (17k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_no_change_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_no_change_w6
+                        time:   [52.586 µs 54.418 µs 57.460 µs]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v10_no_change_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v10_no_change_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 5.6s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_no_change_w6: Collecting 10 samples in estimated 5.6370 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_no_change_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v10_no_change_w6
+                        time:   [256.76 ms 269.55 ms 284.32 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_no_change_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_no_change_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.6s.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_no_change_w6: Collecting 10 samples in estimated 2.6396 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_no_change_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_no_change_w6
+                        time:   [281.41 ms 289.67 ms 297.84 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.9s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w6: Collecting 10 samples in estimated 1.9170 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_no_change_w6
+                        time:   [34.250 ms 34.694 ms 35.332 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.9s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w6: Collecting 10 samples in estimated 1.9377 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_no_change_w6
+                        time:   [32.920 ms 34.746 ms 36.629 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.7s.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w6: Collecting 10 samples in estimated 2.6666 s (10 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_no_change_w6
+                        time:   [34.252 ms 37.450 ms 41.088 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w6: Collecting 10 samples in estimated 1.1487 s (30 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_no_change_w6
+                        time:   [34.854 ms 37.085 ms 39.385 ms]
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.3s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_w2: Collecting 10 samples in estimated 1.2806 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v10_update_w2
+                        time:   [58.398 ms 60.183 ms 62.424 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_w2: Collecting 10 samples in estimated 1.0016 s (27k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_update_w2
+                        time:   [34.503 µs 35.329 µs 37.097 µs]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.5s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_w2: Collecting 10 samples in estimated 2.5474 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v10_update_w2
+                        time:   [82.302 ms 82.974 ms 84.003 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_w2: Collecting 10 samples in estimated 1.9357 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_update_w2
+                        time:   [88.347 ms 92.977 ms 97.634 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_w2: Collecting 10 samples in estimated 1.1185 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_update_w2
+                        time:   [17.525 ms 18.683 ms 20.157 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_w2: Collecting 10 samples in estimated 1.0897 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_update_w2
+                        time:   [18.194 ms 20.467 ms 22.551 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.6s.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w2: Collecting 10 samples in estimated 1.6238 s (10 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w2
+                        time:   [67.117 ms 73.201 ms 79.979 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w2: Collecting 10 samples in estimated 1.1602 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w2
+                        time:   [16.462 ms 18.305 ms 20.287 ms]
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 3.5s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_w6: Collecting 10 samples in estimated 3.4895 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v10_update_w6
+                        time:   [210.84 ms 221.84 ms 232.83 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_w6: Collecting 10 samples in estimated 1.0020 s (17k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_update_w6
+                        time:   [51.857 µs 57.346 µs 62.511 µs]
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 5.4s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_w6: Collecting 10 samples in estimated 5.3876 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v10_update_w6
+                        time:   [343.33 ms 391.34 ms 430.32 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) low mild
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 5.0s.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_w6: Collecting 10 samples in estimated 5.0331 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_update_w6
+                        time:   [251.85 ms 261.13 ms 270.41 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_w6: Collecting 10 samples in estimated 1.2618 s (20 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_update_w6
+                        time:   [35.548 ms 36.978 ms 38.561 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.0s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_w6: Collecting 10 samples in estimated 1.9727 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_update_w6
+                        time:   [38.226 ms 42.781 ms 47.954 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 4.3s.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w6: Collecting 10 samples in estimated 4.3321 s (10 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_w6
+                        time:   [219.53 ms 242.30 ms 270.88 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.8s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w6: Collecting 10 samples in estimated 1.7910 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_update_w6
+                        time:   [32.070 ms 33.515 ms 36.411 ms]
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_skewed_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_skewed_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.4s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_skewed_w2: Collecting 10 samples in estimated 2.3637 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_skewed_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v10_update_skewed_w2
+                        time:   [94.571 ms 99.369 ms 104.32 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w2: Collecting 10 samples in estimated 1.0010 s (27k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w2
+                        time:   [33.969 µs 34.519 µs 35.576 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_skewed_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_skewed_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.4s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_skewed_w2: Collecting 10 samples in estimated 2.3657 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_skewed_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v10_update_skewed_w2
+                        time:   [89.659 ms 96.083 ms 102.70 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w2: Collecting 10 samples in estimated 1.8080 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w2
+                        time:   [140.42 ms 157.55 ms 176.30 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w2: Collecting 10 samples in estimated 1.9659 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w2
+                        time:   [17.959 ms 19.016 ms 20.208 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w2: Collecting 10 samples in estimated 1.8301 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w2
+                        time:   [17.115 ms 18.797 ms 20.000 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.3s.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w2: Collecting 10 samples in estimated 1.3489 s (10 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w2
+                        time:   [63.415 ms 67.410 ms 72.688 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.0s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w2: Collecting 10 samples in estimated 1.0183 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w2
+                        time:   [16.215 ms 16.832 ms 18.013 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_skewed_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_skewed_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 5.7s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_skewed_w6: Collecting 10 samples in estimated 5.7253 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_update_skewed_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v10_update_skewed_w6
+                        time:   [324.09 ms 350.91 ms 379.71 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w6: Collecting 10 samples in estimated 1.0011 s (19k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_update_skewed_w6
+                        time:   [49.913 µs 51.814 µs 55.392 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_skewed_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_skewed_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 5.3s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_skewed_w6: Collecting 10 samples in estimated 5.3281 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_update_skewed_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v10_update_skewed_w6
+                        time:   [230.08 ms 236.81 ms 243.89 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.6s.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w6: Collecting 10 samples in estimated 2.5542 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_update_skewed_w6
+                        time:   [237.78 ms 248.10 ms 258.57 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w6: Collecting 10 samples in estimated 1.4806 s (20 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_update_skewed_w6
+                        time:   [68.713 ms 77.801 ms 88.165 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.7s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w6: Collecting 10 samples in estimated 1.7360 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_update_skewed_w6
+                        time:   [30.625 ms 32.783 ms 33.919 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 4.2s.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w6: Collecting 10 samples in estimated 4.2476 s (10 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_update_skewed_w6
+                        time:   [219.44 ms 228.89 ms 237.80 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.9s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w6: Collecting 10 samples in estimated 1.8835 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_update_skewed_w6
+                        time:   [35.372 ms 37.604 ms 41.320 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_1_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_1_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.7s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_1_w2: Collecting 10 samples in estimated 1.6795 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_1_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v10_exclude_1_w2
+                        time:   [66.231 ms 69.803 ms 73.326 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w2: Collecting 10 samples in estimated 1.0003 s (16k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w2
+                        time:   [51.137 µs 53.786 µs 59.083 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_1_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_1_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.9s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_1_w2: Collecting 10 samples in estimated 2.9021 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_1_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v10_exclude_1_w2
+                        time:   [94.936 ms 99.616 ms 105.37 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w2: Collecting 10 samples in estimated 1.8936 s (20 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w2
+                        time:   [94.286 ms 98.666 ms 103.59 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w2: Collecting 10 samples in estimated 1.0564 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w2
+                        time:   [17.877 ms 19.441 ms 20.551 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w2: Collecting 10 samples in estimated 1.8149 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w2
+                        time:   [15.978 ms 16.878 ms 17.497 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.9s.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w2: Collecting 10 samples in estimated 1.8867 s (10 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w2
+                        time:   [70.502 ms 73.358 ms 76.583 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w2: Collecting 10 samples in estimated 1.9809 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w2
+                        time:   [16.565 ms 18.807 ms 20.793 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_1_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_1_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 3.0s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_1_w6: Collecting 10 samples in estimated 3.0183 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_1_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v10_exclude_1_w6
+                        time:   [148.93 ms 152.70 ms 156.98 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w6: Collecting 10 samples in estimated 1.0013 s (19k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_exclude_1_w6
+                        time:   [52.204 µs 53.851 µs 55.266 µs]
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_1_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_1_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 4.4s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_1_w6: Collecting 10 samples in estimated 4.4372 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_1_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v10_exclude_1_w6
+                        time:   [186.78 ms 193.85 ms 203.94 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.1s.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w6: Collecting 10 samples in estimated 2.0541 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_exclude_1_w6
+                        time:   [187.60 ms 195.52 ms 209.34 ms]
+Found 3 outliers among 10 measurements (30.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.6s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w6: Collecting 10 samples in estimated 1.5964 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_1_w6
+                        time:   [25.754 ms 27.187 ms 28.973 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.4s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w6: Collecting 10 samples in estimated 1.3745 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_1_w6
+                        time:   [24.443 ms 25.824 ms 27.442 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 3.2s.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w6: Collecting 10 samples in estimated 3.1913 s (10 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_1_w6
+                        time:   [155.32 ms 164.34 ms 177.92 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.4s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w6: Collecting 10 samples in estimated 1.4311 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_1_w6
+                        time:   [29.066 ms 30.917 ms 33.408 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_2_w2
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_2_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.5s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_2_w2: Collecting 10 samples in estimated 1.5362 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_2_w2: Analyzing
+weight_epoch/ordering/old_weights_first/v10_exclude_2_w2
+                        time:   [67.701 ms 71.917 ms 76.515 ms]
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w2
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w2: Collecting 10 samples in estimated 1.0006 s (19k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w2: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w2
+                        time:   [36.624 µs 39.351 µs 44.174 µs]
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_2_w2
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_2_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 3.5s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_2_w2: Collecting 10 samples in estimated 3.4520 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_2_w2: Analyzing
+weight_epoch/ordering/new_weights_first/v10_exclude_2_w2
+                        time:   [96.132 ms 101.77 ms 107.35 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w2
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w2: Collecting 10 samples in estimated 1.1626 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w2: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w2
+                        time:   [93.833 ms 99.355 ms 105.59 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w2: Collecting 10 samples in estimated 1.6107 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w2
+                        time:   [25.488 ms 27.529 ms 31.745 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w2
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w2: Collecting 10 samples in estimated 1.8679 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w2: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w2
+                        time:   [17.115 ms 19.841 ms 21.422 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.6s.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w2: Collecting 10 samples in estimated 1.5784 s (10 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w2
+                        time:   [66.438 ms 72.834 ms 81.105 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w2
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w2: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w2: Collecting 10 samples in estimated 1.9898 s (110 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w2: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w2
+                        time:   [16.738 ms 19.357 ms 21.315 ms]
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_2_w6
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.8s.
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_2_w6: Collecting 10 samples in estimated 2.7969 s (10 iterations)
+Benchmarking weight_epoch/ordering/old_weights_first/v10_exclude_2_w6: Analyzing
+weight_epoch/ordering/old_weights_first/v10_exclude_2_w6
+                        time:   [118.39 ms 123.60 ms 130.45 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w6
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w6: Warming up for 300.00 ms
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w6: Collecting 10 samples in estimated 1.0019 s (19k iterations)
+Benchmarking weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w6: Analyzing
+weight_epoch/ordering/old_weights_repeat/v10_exclude_2_w6
+                        time:   [45.872 µs 47.129 µs 48.812 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_2_w6
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 4.1s.
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_2_w6: Collecting 10 samples in estimated 4.0739 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_first/v10_exclude_2_w6: Analyzing
+weight_epoch/ordering/new_weights_first/v10_exclude_2_w6
+                        time:   [162.80 ms 172.42 ms 183.43 ms]
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w6
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.8s.
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w6: Collecting 10 samples in estimated 1.7733 s (10 iterations)
+Benchmarking weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w6: Analyzing
+weight_epoch/ordering/new_weights_repeat/v10_exclude_2_w6
+                        time:   [161.72 ms 164.51 ms 167.40 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w6: Collecting 10 samples in estimated 1.1705 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_old/v10_exclude_2_w6
+                        time:   [20.129 ms 21.821 ms 23.061 ms]
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w6
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w6: Collecting 10 samples in estimated 1.1386 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w6: Analyzing
+weight_epoch/ordering/ordering_reference/finality_new/v10_exclude_2_w6
+                        time:   [20.527 ms 21.971 ms 23.872 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 3.3s.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w6: Collecting 10 samples in estimated 3.2624 s (10 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_after_weight_change/v10_exclude_2_w6
+                        time:   [129.02 ms 136.81 ms 147.08 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w6
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w6: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.3s or enable flat sampling.
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w6: Collecting 10 samples in estimated 1.2796 s (55 iterations)
+Benchmarking weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w6: Analyzing
+weight_epoch/ordering/ordering_reference/cache_hit/v10_exclude_2_w6
+                        time:   [17.757 ms 19.435 ms 22.356 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+
+Benchmarking weight_epoch/activation/activate/v4_no_change_unsigned
+Benchmarking weight_epoch/activation/activate/v4_no_change_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s or enable flat sampling.
+Benchmarking weight_epoch/activation/activate/v4_no_change_unsigned: Collecting 10 samples in estimated 1.2488 s (55 iterations)
+Benchmarking weight_epoch/activation/activate/v4_no_change_unsigned: Analyzing
+weight_epoch/activation/activate/v4_no_change_unsigned
+                        time:   [8.0072 ms 8.7301 ms 9.5747 ms]
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_no_change_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_no_change_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_no_change_unsigned: Collecting 10 samples in estimated 1.2294 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_no_change_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v4_no_change_unsigned
+                        time:   [6.3017 ms 6.4852 ms 6.7463 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_no_change_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_no_change_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.9s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_no_change_unsigned: Collecting 10 samples in estimated 1.8786 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_no_change_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v4_no_change_unsigned
+                        time:   [9.2939 ms 9.4632 ms 9.7465 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/activation/repeat_query/v4_no_change_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v4_no_change_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v4_no_change_unsigned: Collecting 10 samples in estimated 1.0004 s (86k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v4_no_change_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v4_no_change_unsigned
+                        time:   [11.043 µs 12.623 µs 13.855 µs]
+Benchmarking weight_epoch/activation/activate/v4_update_unsigned
+Benchmarking weight_epoch/activation/activate/v4_update_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s or enable flat sampling.
+Benchmarking weight_epoch/activation/activate/v4_update_unsigned: Collecting 10 samples in estimated 1.2272 s (55 iterations)
+Benchmarking weight_epoch/activation/activate/v4_update_unsigned: Analyzing
+weight_epoch/activation/activate/v4_update_unsigned
+                        time:   [5.1299 ms 8.0527 ms 10.920 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_update_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_update_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_update_unsigned: Collecting 10 samples in estimated 1.0731 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_update_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v4_update_unsigned
+                        time:   [4.2078 ms 4.3883 ms 4.6472 ms]
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_update_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_update_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_update_unsigned: Collecting 10 samples in estimated 1.2423 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_update_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v4_update_unsigned
+                        time:   [5.9501 ms 6.2423 ms 6.6976 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) high mild
+  1 (10.00%) high severe
+Benchmarking weight_epoch/activation/repeat_query/v4_update_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v4_update_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v4_update_unsigned: Collecting 10 samples in estimated 1.0004 s (112k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v4_update_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v4_update_unsigned
+                        time:   [9.5254 µs 9.9511 µs 10.621 µs]
+Benchmarking weight_epoch/activation/activate/v4_update_skewed_unsigned
+Benchmarking weight_epoch/activation/activate/v4_update_skewed_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s or enable flat sampling.
+Benchmarking weight_epoch/activation/activate/v4_update_skewed_unsigned: Collecting 10 samples in estimated 1.1543 s (55 iterations)
+Benchmarking weight_epoch/activation/activate/v4_update_skewed_unsigned: Analyzing
+weight_epoch/activation/activate/v4_update_skewed_unsigned
+                        time:   [4.1629 ms 4.4487 ms 4.7415 ms]
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_update_skewed_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_update_skewed_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.2s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_update_skewed_unsigned: Collecting 10 samples in estimated 1.1845 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_update_skewed_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v4_update_skewed_unsigned
+                        time:   [4.5019 ms 4.7022 ms 4.9825 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_update_skewed_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_update_skewed_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.3s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_update_skewed_unsigned: Collecting 10 samples in estimated 1.3479 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_update_skewed_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v4_update_skewed_unsigned
+                        time:   [5.7878 ms 5.9680 ms 6.1955 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/repeat_query/v4_update_skewed_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v4_update_skewed_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v4_update_skewed_unsigned: Collecting 10 samples in estimated 1.0006 s (88k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v4_update_skewed_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v4_update_skewed_unsigned
+                        time:   [13.736 µs 14.684 µs 15.741 µs]
+Found 4 outliers among 10 measurements (40.00%)
+  2 (20.00%) low severe
+  2 (20.00%) high mild
+Benchmarking weight_epoch/activation/activate/v4_exclude_1_unsigned
+Benchmarking weight_epoch/activation/activate/v4_exclude_1_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.8s or enable flat sampling.
+Benchmarking weight_epoch/activation/activate/v4_exclude_1_unsigned: Collecting 10 samples in estimated 1.7818 s (55 iterations)
+Benchmarking weight_epoch/activation/activate/v4_exclude_1_unsigned: Analyzing
+weight_epoch/activation/activate/v4_exclude_1_unsigned
+                        time:   [8.8002 ms 9.5136 ms 10.238 ms]
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_exclude_1_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_exclude_1_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.5s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_exclude_1_unsigned: Collecting 10 samples in estimated 1.4855 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_exclude_1_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v4_exclude_1_unsigned
+                        time:   [5.5288 ms 5.7586 ms 5.9143 ms]
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_exclude_1_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_exclude_1_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.8s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_exclude_1_unsigned: Collecting 10 samples in estimated 1.7636 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_exclude_1_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v4_exclude_1_unsigned
+                        time:   [8.3993 ms 8.9015 ms 9.6427 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/repeat_query/v4_exclude_1_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v4_exclude_1_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v4_exclude_1_unsigned: Collecting 10 samples in estimated 1.0001 s (87k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v4_exclude_1_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v4_exclude_1_unsigned
+                        time:   [10.353 µs 11.284 µs 11.985 µs]
+Benchmarking weight_epoch/activation/activate/v4_exclude_2_unsigned
+Benchmarking weight_epoch/activation/activate/v4_exclude_2_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.3s or enable flat sampling.
+Benchmarking weight_epoch/activation/activate/v4_exclude_2_unsigned: Collecting 10 samples in estimated 1.2924 s (55 iterations)
+Benchmarking weight_epoch/activation/activate/v4_exclude_2_unsigned: Analyzing
+weight_epoch/activation/activate/v4_exclude_2_unsigned
+                        time:   [8.5120 ms 9.0990 ms 9.7930 ms]
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_exclude_2_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_exclude_2_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_exclude_2_unsigned: Collecting 10 samples in estimated 1.0812 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v4_exclude_2_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v4_exclude_2_unsigned
+                        time:   [3.6410 ms 4.2272 ms 5.0496 ms]
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_exclude_2_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_exclude_2_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.9s or enable flat sampling.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_exclude_2_unsigned: Collecting 10 samples in estimated 1.8510 s (55 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v4_exclude_2_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v4_exclude_2_unsigned
+                        time:   [10.915 ms 12.484 ms 13.709 ms]
+Benchmarking weight_epoch/activation/repeat_query/v4_exclude_2_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v4_exclude_2_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v4_exclude_2_unsigned: Collecting 10 samples in estimated 1.0002 s (83k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v4_exclude_2_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v4_exclude_2_unsigned
+                        time:   [10.237 µs 10.892 µs 11.604 µs]
+Benchmarking weight_epoch/activation/activate/v10_no_change_unsigned
+Benchmarking weight_epoch/activation/activate/v10_no_change_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/activate/v10_no_change_unsigned: Collecting 10 samples in estimated 1.7956 s (20 iterations)
+Benchmarking weight_epoch/activation/activate/v10_no_change_unsigned: Analyzing
+weight_epoch/activation/activate/v10_no_change_unsigned
+                        time:   [43.342 ms 46.297 ms 50.647 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_no_change_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_no_change_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.0s.
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_no_change_unsigned: Collecting 10 samples in estimated 1.0443 s (10 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_no_change_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v10_no_change_unsigned
+                        time:   [70.744 ms 79.611 ms 87.212 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  1 (10.00%) low severe
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_no_change_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_no_change_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 2.0s.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_no_change_unsigned: Collecting 10 samples in estimated 2.0391 s (10 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_no_change_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v10_no_change_unsigned
+                        time:   [65.891 ms 67.886 ms 69.870 ms]
+Benchmarking weight_epoch/activation/repeat_query/v10_no_change_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v10_no_change_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v10_no_change_unsigned: Collecting 10 samples in estimated 1.0007 s (36k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v10_no_change_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v10_no_change_unsigned
+                        time:   [28.975 µs 33.260 µs 40.542 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/activate/v10_update_unsigned
+Benchmarking weight_epoch/activation/activate/v10_update_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.4s.
+Benchmarking weight_epoch/activation/activate/v10_update_unsigned: Collecting 10 samples in estimated 1.3982 s (10 iterations)
+Benchmarking weight_epoch/activation/activate/v10_update_unsigned: Analyzing
+weight_epoch/activation/activate/v10_update_unsigned
+                        time:   [67.514 ms 73.552 ms 80.935 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_update_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_update_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_update_unsigned: Collecting 10 samples in estimated 1.7750 s (20 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_update_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v10_update_unsigned
+                        time:   [39.030 ms 40.131 ms 41.620 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_update_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_update_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.5s.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_update_unsigned: Collecting 10 samples in estimated 1.4894 s (10 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_update_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v10_update_unsigned
+                        time:   [102.07 ms 115.43 ms 137.36 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/activation/repeat_query/v10_update_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v10_update_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v10_update_unsigned: Collecting 10 samples in estimated 1.0011 s (38k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v10_update_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v10_update_unsigned
+                        time:   [24.846 µs 26.112 µs 28.258 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/activate/v10_update_skewed_unsigned
+Benchmarking weight_epoch/activation/activate/v10_update_skewed_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/activate/v10_update_skewed_unsigned: Collecting 10 samples in estimated 1.7408 s (20 iterations)
+Benchmarking weight_epoch/activation/activate/v10_update_skewed_unsigned: Analyzing
+weight_epoch/activation/activate/v10_update_skewed_unsigned
+                        time:   [37.110 ms 40.021 ms 43.742 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_update_skewed_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_update_skewed_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_update_skewed_unsigned: Collecting 10 samples in estimated 1.9773 s (20 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_update_skewed_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v10_update_skewed_unsigned
+                        time:   [40.318 ms 43.186 ms 46.923 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_update_skewed_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_update_skewed_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.7s.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_update_skewed_unsigned: Collecting 10 samples in estimated 1.7439 s (10 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_update_skewed_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v10_update_skewed_unsigned
+                        time:   [57.702 ms 62.707 ms 69.011 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/repeat_query/v10_update_skewed_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v10_update_skewed_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v10_update_skewed_unsigned: Collecting 10 samples in estimated 1.0011 s (36k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v10_update_skewed_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v10_update_skewed_unsigned
+                        time:   [25.746 µs 29.990 µs 34.362 µs]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/activation/activate/v10_exclude_1_unsigned
+Benchmarking weight_epoch/activation/activate/v10_exclude_1_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.0s.
+Benchmarking weight_epoch/activation/activate/v10_exclude_1_unsigned: Collecting 10 samples in estimated 1.0206 s (10 iterations)
+Benchmarking weight_epoch/activation/activate/v10_exclude_1_unsigned: Analyzing
+weight_epoch/activation/activate/v10_exclude_1_unsigned
+                        time:   [42.861 ms 46.351 ms 50.360 ms]
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_exclude_1_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_exclude_1_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.3s.
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_exclude_1_unsigned: Collecting 10 samples in estimated 1.2569 s (10 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_exclude_1_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v10_exclude_1_unsigned
+                        time:   [43.343 ms 45.133 ms 47.515 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high severe
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_exclude_1_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_exclude_1_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.8s.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_exclude_1_unsigned: Collecting 10 samples in estimated 1.7746 s (10 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_exclude_1_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v10_exclude_1_unsigned
+                        time:   [63.062 ms 67.172 ms 71.446 ms]
+Benchmarking weight_epoch/activation/repeat_query/v10_exclude_1_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v10_exclude_1_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v10_exclude_1_unsigned: Collecting 10 samples in estimated 1.0010 s (23k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v10_exclude_1_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v10_exclude_1_unsigned
+                        time:   [50.507 µs 61.752 µs 71.337 µs]
+Benchmarking weight_epoch/activation/activate/v10_exclude_2_unsigned
+Benchmarking weight_epoch/activation/activate/v10_exclude_2_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/activate/v10_exclude_2_unsigned: Collecting 10 samples in estimated 1.9761 s (20 iterations)
+Benchmarking weight_epoch/activation/activate/v10_exclude_2_unsigned: Analyzing
+weight_epoch/activation/activate/v10_exclude_2_unsigned
+                        time:   [47.176 ms 50.637 ms 54.210 ms]
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_exclude_2_unsigned
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_exclude_2_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.1s.
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_exclude_2_unsigned: Collecting 10 samples in estimated 1.1241 s (10 iterations)
+Benchmarking weight_epoch/activation/new_blocks_cache_kept/v10_exclude_2_unsigned: Analyzing
+weight_epoch/activation/new_blocks_cache_kept/v10_exclude_2_unsigned
+                        time:   [46.254 ms 51.049 ms 55.915 ms]
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_exclude_2_unsigned
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_exclude_2_unsigned: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 1.0s. You may wish to increase target time to 1.8s.
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_exclude_2_unsigned: Collecting 10 samples in estimated 1.8152 s (10 iterations)
+Benchmarking weight_epoch/activation/new_blocks_invalidated/v10_exclude_2_unsigned: Analyzing
+weight_epoch/activation/new_blocks_invalidated/v10_exclude_2_unsigned
+                        time:   [56.190 ms 58.796 ms 61.508 ms]
+Benchmarking weight_epoch/activation/repeat_query/v10_exclude_2_unsigned
+Benchmarking weight_epoch/activation/repeat_query/v10_exclude_2_unsigned: Warming up for 300.00 ms
+Benchmarking weight_epoch/activation/repeat_query/v10_exclude_2_unsigned: Collecting 10 samples in estimated 1.0005 s (33k iterations)
+Benchmarking weight_epoch/activation/repeat_query/v10_exclude_2_unsigned: Analyzing
+weight_epoch/activation/repeat_query/v10_exclude_2_unsigned
+                        time:   [27.648 µs 31.444 µs 34.131 µs]
+
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_no_change
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_no_change: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 3.2s or enable flat sampling.
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_no_change: Collecting 10 samples in estimated 3.2407 s (55 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_no_change: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v4_no_change
+                        time:   [36.633 ms 38.871 ms 41.388 ms]
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_update
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_update: Warming up for 300.00 ms
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_update: Collecting 10 samples in estimated 3.6210 s (110 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_update: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v4_update
+                        time:   [19.246 ms 21.384 ms 23.710 ms]
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_update_skewed
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_update_skewed: Warming up for 300.00 ms
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_update_skewed: Collecting 10 samples in estimated 3.4337 s (110 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_update_skewed: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v4_update_skewed
+                        time:   [11.147 ms 14.637 ms 22.820 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_1
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_1: Warming up for 300.00 ms
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_1: Collecting 10 samples in estimated 3.9933 s (110 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_1: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_1
+                        time:   [34.292 ms 39.225 ms 41.248 ms]
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_2
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 3.1s or enable flat sampling.
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_2: Collecting 10 samples in estimated 3.0731 s (55 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_2: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v4_exclude_2
+                        time:   [49.857 ms 51.344 ms 52.951 ms]
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_no_change
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_no_change: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 5.2s.
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_no_change: Collecting 10 samples in estimated 5.1902 s (10 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_no_change: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v10_no_change
+                        time:   [342.98 ms 356.01 ms 368.08 ms]
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_update
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_update: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 2.0s.
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_update: Collecting 10 samples in estimated 2.0237 s (10 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_update: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v10_update
+                        time:   [147.02 ms 153.86 ms 163.46 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_update_skewed
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_update_skewed: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 2.6s.
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_update_skewed: Collecting 10 samples in estimated 2.5777 s (10 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_update_skewed: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v10_update_skewed
+                        time:   [157.82 ms 164.07 ms 170.49 ms]
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_1
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_1: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 7.0s.
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_1: Collecting 10 samples in estimated 6.9858 s (10 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_1: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_1
+                        time:   [189.86 ms 242.77 ms 312.60 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high severe
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_2
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_2: Warming up for 300.00 ms
+
+Warning: Unable to complete 10 samples in 2.0s. You may wish to increase target time to 2.7s.
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_2: Collecting 10 samples in estimated 2.6797 s (10 iterations)
+Benchmarking weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_2: Analyzing
+weight_epoch/end_to_end/ratings_to_ordering/v10_exclude_2
+                        time:   [202.37 ms 214.92 ms 230.30 ms]
+Found 2 outliers among 10 measurements (20.00%)
+  2 (20.00%) high mild
+
