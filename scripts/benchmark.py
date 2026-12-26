@@ -242,15 +242,15 @@ def main():
                 # and can make a smoke check slow when the report tree is large.
                 metadata["report_note"] = (
                     "Smoke check only; no Criterion reports generated or archived."
-                )
+                                )
             else:
                 target = Path(os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")))
                 if not target.is_absolute():
                     target = ROOT / target
-                weight_epoch_table.write(output)
                 reports = target / "criterion"
                 if reports.exists():
                     shutil.copytree(reports, output / "criterion")
+                    weight_epoch_table.write(output)
                 metadata["report_note"] = (
                     "Criterion tree includes retained baselines and may contain older cases. "
                     "Use this run's logs/configuration to identify executed cases."

@@ -11,3 +11,7 @@ docs/cordial-miners/generated/
 # Python bytecode caches
 __pycache__/
 *.py[cod]
+
+
+# Benchmark results
+/weight-results*/

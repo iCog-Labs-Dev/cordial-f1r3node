@@ -34,9 +34,10 @@ use cordial_f1r3node_adapter::por::{
     DurablePorState, PorRuntime, PorWeightEpochRecord, PorWeightEpochStore,
 };
 use cordial_miners_core::{
-    NodeId, bench_support,
+    Block, NodeId, bench_support,
     consensus::{
-        OrderingCache, latest_weighted_final_leader, weighted_tau, weighted_tau_with_cache,
+        OrderingCache, depth, latest_weighted_final_leader, wave_of_round, weighted_tau,
+        weighted_tau_with_cache,
     },
 };
 use cordial_por::{
@@ -44,8 +45,10 @@ use cordial_por::{
 };
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use fixture::*;
-use std::{hint::black_box, time::Duration};
-
+use std::{
+    hint::black_box,
+    time::{Duration, Instant},
+};
 
 fn specs() -> Vec<Spec> {
     let mut specs = Vec::new();
@@ -438,7 +441,48 @@ fn activation(c: &mut Criterion) {
     group.finish();
 }
 
+/// Penalty admission, then the durable commit and epoch installation.
+fn admit_and_commit(f: &Fixture, runtime: &mut PorRuntime<Accept>) {
+    let completed = if f.offenders.is_empty() {
+        f.unpenalized.clone()
+    } else {
+        f.unpenalized
+            .clone()
+            .with_finalized_equivocations(
+                runtime.ingress().blocklace(),
+                &f.before,
+                &f.old_weights(),
+                SHARD,
+            )
+            .expect("penalty")
+    };
+    runtime
+        .commit_completed_checkpoint_round_with_epoch(&completed, f.policy)
+        .expect("commit");
+}
+
+/// The shortest run of post-epoch blocks after which the output advances.
+fn blocks_to_new_finalization(f: &Fixture) -> Vec<Block> {
+    let mut extension = f.extension(&f.honest(), 4);
+    let (_dir, mut runtime) = f.committed();
+    for (index, block) in extension.iter().enumerate() {
+        runtime
+            .ingress_mut()
+            .ingest_trusted_block(block.clone())
+            .expect("block");
+        let output = runtime.publish_finalized_output().expect("output");
+        if output.blocks.len() > f.before.blocks.len() {
+            extension.truncate(index + 1);
+            return extension;
+        }
+    }
+    panic!("{}: no new finalization after the epoch", f.spec.label());
+}
+
 /// Penalty admission, durable commit, epoch installation and first ordering.
+/// `ratings_to_ordering` republishes the already finalized prefix.
+/// `ratings_to_new_finalization` also ingests new blocks, up to the first
+/// finalization under the new weights.
 fn end_to_end(c: &mut Criterion) {
     let mut group = c.benchmark_group("weight_epoch/end_to_end");
     group.sample_size(10);
@@ -472,6 +516,39 @@ fn end_to_end(c: &mut Criterion) {
                 },
                 BatchSize::PerIteration,
             )
+        });
+
+        let extension = blocks_to_new_finalization(&f);
+        let id = BenchmarkId::new("ratings_to_new_finalization", spec.label());
+        group.bench_function(id, |b| {
+            b.iter_custom(|iterations| {
+                let mut total = Duration::ZERO;
+                for _ in 0..iterations {
+                    let (_dir, mut runtime) = f.runtime();
+                    let blocks = extension.clone();
+
+                    let start = Instant::now();
+                    admit_and_commit(&f, &mut runtime);
+                    for block in blocks {
+                        runtime
+                            .ingress_mut()
+                            .ingest_trusted_block(block)
+                            .expect("block");
+                    }
+                    let output = runtime.publish_finalized_output().expect("output");
+                    total += start.elapsed();
+
+                    // Untimed: the output advanced, under the new weights.
+                    assert!(output.blocks.len() > f.before.blocks.len());
+                    assert!(output.blocks.starts_with(&f.before.blocks));
+                    let epoch = runtime.active_future_epoch().expect("epoch");
+                    let anchor = output.anchor.as_ref().expect("anchor");
+                    let round = depth(runtime.ingress().blocklace(), anchor).expect("depth");
+                    let wave = wave_of_round(round, WAVELENGTH).expect("wave");
+                    assert!(wave >= epoch.effective_wave());
+                }
+                total
+            })
         });
     }
     group.finish();

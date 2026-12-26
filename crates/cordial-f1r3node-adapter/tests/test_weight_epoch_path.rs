@@ -129,7 +129,7 @@ fn history_is_retained_and_ordering_matches_the_core_reference() {
 
         let record = runtime.active_future_epoch().unwrap().clone();
         let lace = runtime.ingress().blocklace();
-        let (reference, _) = weighted_tau_after_epoch_boundary(
+        let (reference, reference_leader) = weighted_tau_after_epoch_boundary(
             lace,
             WAVELENGTH,
             &record.old_weights(),
@@ -143,6 +143,13 @@ fn history_is_retained_and_ordering_matches_the_core_reference() {
         )
         .unwrap();
         assert_eq!(cold.blocks, reference, "{label}");
+        // The published anchor carries no signature, so compare consensus identity.
+        assert!(
+            cold.anchor
+                .as_ref()
+                .is_some_and(|anchor| anchor.same_consensus_identity(&reference_leader)),
+            "{label}: final leader differs from the reference"
+        );
         if spec.scenario == Scenario::NoChange {
             let plain = weighted_tau(lace, WAVELENGTH, &f.old_weights(), leader).unwrap();
             assert_eq!(cold.blocks, plain, "{label}");

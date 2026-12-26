@@ -1,21 +1,19 @@
-"""Turn the weight_epoch benchmark log into Markdown tables."""
+"""Turn the weight_epoch Criterion estimates into Markdown tables and charts."""
+import json
 import re
 
-LOG = "cordial-f1r3node-adapter-weight_epoch.log"
-MS = {"ps": 1e-9, "ns": 1e-6, "µs": 1e-3, "us": 1e-3, "ms": 1.0, "s": 1e3}
 
-
-def parse(lines):
-    """Return {section: {setup: {column: milliseconds}}} in run order."""
-    tables, case = {}, None
-    for line in lines:
-        if line.startswith("weight_epoch/"):
-            case = line.split()[0]
-        # Criterion prints: time: [low middle high]. Keep the middle value.
-        found = re.search(r"time:\s+\[\S+ \S+ (\S+) (\S+) ", line)
-        if not (found and case):
+def load(criterion):
+    """Return {section: {setup: {column: milliseconds}}} from a Criterion tree."""
+    tables = {}
+    for path in sorted(criterion.glob("**/new/benchmark.json")):
+        case = json.loads(path.read_text(encoding="utf-8"))["full_id"]
+        estimates = path.with_name("estimates.json")
+        if not (case.startswith("weight_epoch/") and estimates.exists()):
             continue
-        _, group, *column, setup = case.rstrip(":").split("/")
+        # The median, as benchmark_ci.py compares it. Criterion reports nanoseconds.
+        data = json.loads(estimates.read_text(encoding="utf-8"))
+        _, group, *column, setup = case.split("/")
         column, section = column[-1], group
         setup = setup.removesuffix("_unsigned")
         waves = re.search(r"_w(\d+)$", setup)
@@ -23,14 +21,13 @@ def parse(lines):
             setup = setup[: waves.start()]
             kind = "core cache" if "ordering_reference" in case else "ordering"
             section = f"{kind}, {waves[1]} extra waves"
-        value = float(found[1]) * MS[found[2]]
+        value = data["median"]["point_estimate"] / 1e6
         tables.setdefault(section, {}).setdefault(setup, {})[column] = value
-        case = None
     return tables
 
 
 def markdown(tables):
-    out = ["# weight_epoch results", "", "Middle estimates in milliseconds."]
+    out = ["# weight_epoch results", "", "Median estimates in milliseconds."]
     for section, rows in tables.items():
         columns = list(dict.fromkeys(c for row in rows.values() for c in row))
         out += ["", f"## {section}", "",
@@ -53,15 +50,14 @@ def chart(title, values):
         svg += [f"<text x='170' y='{y + 13}' text-anchor='end'>{setup}</text>",
                 f"<rect x='178' y='{y}' width='{width:.1f}' height='17' fill='#4477aa'/>",
                 f"<text x='{184 + width:.1f}' y='{y + 13}'>{value:.4g}</text>"]
-    return "".join(svg) + "</svg>"
+        return "".join(svg) + "</svg>"
 
 
 def write_index(output):
     """Write output/index.html: one bar chart per measurement, in one file."""
-    log = output / LOG
-    if not log.exists():
+    tables = load(output / "criterion")
+    if not tables:
         return
-    tables = parse(log.read_text(encoding="utf-8", errors="replace").splitlines())
     html = ["<!doctype html><meta charset='utf-8'><title>weight_epoch results</title>",
             "<style>body{font:13px sans-serif;margin:2em}svg{display:block;"
             "margin:1em 0}summary{font-size:1.3em;margin:1em 0;cursor:pointer}</style>",
@@ -80,10 +76,7 @@ def write_index(output):
 
 def write(output):
     """Write output/weight_epoch_tables.md if this run measured weight_epoch."""
-    log = output / LOG
-    if not log.exists():
-        return
-    tables = parse(log.read_text(encoding="utf-8", errors="replace").splitlines())
+    tables = load(output / "criterion")
     if not tables:
         return
     text = markdown(tables)
