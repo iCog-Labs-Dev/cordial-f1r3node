@@ -12,6 +12,7 @@ on:
         options:
           - consensus
           - por
+          - weights
           - both
       baseline:
         description: Optional full commit SHA to measure first for comparison

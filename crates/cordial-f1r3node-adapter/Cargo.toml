@@ -87,3 +87,7 @@ harness = false
 [[bench]]
 name = "por_checkpoint"
 harness = false
+
+[[bench]]
+name = "weight_epoch"
+harness = false
