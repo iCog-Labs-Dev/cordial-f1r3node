@@ -14,36 +14,30 @@ REPORT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(REPORT)
 
 
-class DockerSummaryParsingTests(unittest.TestCase):
-    def test_exact_integer_byte_values_are_available(self):
-        parsed = REPORT.parse_docker_summary(
-            '{"Type":"Images","Size":"123B"}\n'
-            '{"Type":"Build Cache","Size":"0B"}\n'
+class DockerApiSummaryParsingTests(unittest.TestCase):
+    def test_exact_api_totals_are_available(self):
+        parsed = REPORT.parse_docker_api_summary(
+            '{"ImageUsage":{"TotalSize":123},"BuildCacheUsage":{"TotalSize":0}}'
         )
         self.assertEqual(parsed["images"], (123, None))
         self.assertEqual(parsed["build_cache"], (0, None))
 
-    def test_human_readable_sizes_are_unavailable_without_conversion(self):
-        parsed = REPORT.parse_docker_summary(
-            '{"Type":"Images","Size":"1.2MB"}\n'
-            '{"Type":"Build Cache","Size":"2.4GB"}\n'
+    def test_non_integer_totals_are_unavailable(self):
+        parsed = REPORT.parse_docker_api_summary(
+            '{"ImageUsage":{"TotalSize":"248.6MB"},"BuildCacheUsage":{"TotalSize":27.37}}'
         )
         for category in ("images", "build_cache"):
             self.assertIsNone(parsed[category][0])
-            self.assertIn("scaled units are not converted", parsed[category][1])
+            self.assertIn("nonnegative integer byte count", parsed[category][1])
 
-    def test_malformed_and_missing_docker_rows_are_unavailable(self):
-        parsed = REPORT.parse_docker_summary('{broken json}\n{"Type":"Images","Size":"2B"}\n')
+    def test_malformed_json_and_missing_totals_are_unavailable(self):
+        parsed = REPORT.parse_docker_api_summary('{broken json}')
         self.assertIsNone(parsed["images"][0])
-        self.assertIn("malformed rows", parsed["images"][1])
+        self.assertIn("not valid JSON", parsed["images"][1])
+        parsed = REPORT.parse_docker_api_summary('{"ImageUsage":{"TotalSize":2}}')
+        self.assertEqual(parsed["images"], (2, None))
         self.assertIsNone(parsed["build_cache"][0])
-        self.assertIn("0 build_cache rows", parsed["build_cache"][1])
-
-    def test_exact_value_parser_rejects_fractional_or_scaled_values(self):
-        self.assertEqual(REPORT.parse_exact_byte_value("8B"), 8)
-        for value in ("1.0B", "1kB", "1.0MB", "8 bytes", 8, None):
-            with self.subTest(value=value):
-                self.assertIsNone(REPORT.parse_exact_byte_value(value))
+        self.assertIn("BuildCacheUsage.TotalSize", parsed["build_cache"][1])
 
 
 class ReportTests(unittest.TestCase):
@@ -58,8 +52,8 @@ class ReportTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def write_snapshots(self, before_volume=100, after_volume=150, block_count=5,
-                        docker_before='{"Type":"Images","Size":"100B"}\n{"Type":"Build Cache","Size":"4B"}\n',
-                        docker_after='{"Type":"Images","Size":"150B"}\n{"Type":"Build Cache","Size":"4B"}\n'):
+                        docker_before='{"ImageUsage":{"TotalSize":100},"BuildCacheUsage":{"TotalSize":4}}',
+                        docker_after='{"ImageUsage":{"TotalSize":150},"BuildCacheUsage":{"TotalSize":4}}'):
         for phase, change in (("before", 0), ("after", 1)):
             rows = ["node\tlog_bytes\tvolume_bytes\tlayer_bytes"]
             for index, node in enumerate(self.nodes):
@@ -78,8 +72,8 @@ class ReportTests(unittest.TestCase):
             (self.root / f"{phase}.docker-system-df.txt").write_text(
                 f"raw docker system df -v {phase}\n", encoding="utf-8"
             )
-        (self.root / "before.docker-system-df-summary.jsonl").write_text(docker_before, encoding="utf-8")
-        (self.root / "after.docker-system-df-summary.jsonl").write_text(docker_after, encoding="utf-8")
+        (self.root / "before.docker-system-df-api.json").write_text(docker_before, encoding="utf-8")
+        (self.root / "after.docker-system-df-api.json").write_text(docker_after, encoding="utf-8")
         self.write_times("before", 100.0)
         self.write_times("after", 1900.0)
         (self.root / "elapsed-seconds.txt").write_text("1800.00\n", encoding="utf-8")
@@ -177,17 +171,17 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(volume["growth_bytes_per_hour"], 100.0)
         self.assertEqual(volume["bytes_per_block"], 5.0)
 
-    def test_docker_cli_exact_byte_values_are_reported(self):
+    def test_docker_api_exact_byte_values_are_reported(self):
         report = REPORT.build_report(self.root)
         images = self.find(report, "docker_image_storage", "Docker image storage")
         cache = self.find(report, "docker_build_cache", "Docker build cache")
         self.assertEqual((images["initial_bytes"], images["final_bytes"], images["growth_bytes"]), (100, 150, 50))
         self.assertEqual((cache["initial_bytes"], cache["final_bytes"], cache["growth_bytes"]), (4, 4, 0))
 
-    def test_unavailable_image_and_cache_sizes_are_not_converted(self):
+    def test_unavailable_image_and_cache_totals_are_not_converted(self):
         self.write_snapshots(
-            docker_before='{"Type":"Images","Size":"1.2MB"}\n{"Type":"Build Cache","Size":"10kB"}\n',
-            docker_after='{"Type":"Images","Size":"1.4MB"}\n{"Type":"Build Cache","Size":"12kB"}\n',
+            docker_before='{"ImageUsage":{"TotalSize":"1.2MB"},"BuildCacheUsage":{"TotalSize":"10kB"}}',
+            docker_after='{"ImageUsage":{"TotalSize":"1.4MB"},"BuildCacheUsage":{"TotalSize":"12kB"}}',
         )
         report = REPORT.build_report(self.root)
         for category, name in (("docker_image_storage", "Docker image storage"),
@@ -195,23 +189,24 @@ class ReportTests(unittest.TestCase):
             measurement = self.find(report, category, name)
             self.assertEqual(measurement["status"], "unavailable")
             self.assertIsNone(measurement["growth_bytes"])
-            self.assertIn("scaled units are not converted", measurement["unavailable_reason"])
+            self.assertIn("nonnegative integer byte count", measurement["unavailable_reason"])
 
-    def test_docker_summary_command_failure_is_preserved_as_unavailable(self):
+    def test_docker_api_command_failure_is_preserved_as_unavailable(self):
         for phase in ("before", "after"):
-            (self.root / f"{phase}.docker-system-df-summary.jsonl").write_text("", encoding="utf-8")
-            (self.root / f"{phase}.docker-system-df-summary.error.txt").write_text(
+            (self.root / f"{phase}.docker-system-df-api.json").write_text("", encoding="utf-8")
+            (self.root / f"{phase}.docker-system-df-api.error.txt").write_text(
                 "permission denied on Docker socket\n", encoding="utf-8"
             )
         report = REPORT.build_report(self.root)
         images = self.find(report, "docker_image_storage", "Docker image storage")
         self.assertEqual(images["status"], "unavailable")
-        self.assertIn("permission denied on Docker socket", images["unavailable_reason"])
-        self.assertIn("permission denied on Docker socket", report["docker_summary_command_errors"]["before"])
+        self.assertEqual(images["unavailable_reason"], "Docker API command error: permission denied on Docker socket")
+        self.assertIn("permission denied on Docker socket", report["docker_api_command_errors"]["before"])
 
     def test_raw_docker_verbose_output_is_preserved_by_reference(self):
         report = REPORT.build_report(self.root)
         self.assertEqual(report["docker_system_df_raw_files"]["before"], "before.docker-system-df.txt")
+        self.assertEqual(report["docker_system_df_raw_files"]["api_before"], "before.docker-system-df-api.json")
         self.assertEqual((self.root / report["docker_system_df_raw_files"]["before"]).read_text(),
                          "raw docker system df -v before\n")
         self.assertEqual((self.root / report["docker_system_df_raw_files"]["after"]).read_text(),

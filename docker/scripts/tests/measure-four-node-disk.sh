@@ -75,20 +75,7 @@ case "$1" in
     ;;
   system)
     [ "${MOCK_FAIL:-}" != system-df ] || exit 46
-    if [ "${3:-}" = --format ]; then
-      if [ "${MOCK_DOCKER_SUMMARY:-}" = human ]; then
-        printf '{"Type":"Images","Size":"1.2MB"}\n'
-        printf '{"Type":"Build Cache","Size":"2.4MB"}\n'
-      elif [ -f "$MOCK_ROOT/after" ]; then
-        printf '{"Type":"Images","Size":"150B"}\n'
-        printf '{"Type":"Build Cache","Size":"20B"}\n'
-      else
-        printf '{"Type":"Images","Size":"100B"}\n'
-        printf '{"Type":"Build Cache","Size":"20B"}\n'
-      fi
-    else
-      echo 'mock Docker space report'
-    fi
+    echo 'mock Docker space report'
     ;;
   *) exit 1 ;;
 esac
@@ -107,7 +94,7 @@ cat >"$tmp_dir/mock/du" <<'MOCK_DU'
 for argument do path="$argument"; done
 [ "${MOCK_PERMISSION_CHECK:-}" = 1 ] || printf '%s\n' "$*" >>"$MOCK_ROOT/du-paths"
 case "$path" in
-  */por) exec /usr/bin/du -s -B1 -x --exclude='shadow-status.json.tmp' "$path" ;;
+  */por) exec /usr/bin/du "$@" ;;
   */rating-exchange) if [ -f "$MOCK_ROOT/after" ]; then echo '25 0'; else echo '20 0'; fi ;;
   *) if [ -f "$MOCK_ROOT/after" ]; then echo '120 0'; else echo '100 0'; fi ;;
 esac
@@ -130,6 +117,15 @@ cat >"$tmp_dir/mock/curl" <<'MOCK_CURL'
 for argument do url="$argument"; done
 case "$url" in
   */api/status) echo '{"lastFinalizedBlockNumber":1}' ;;
+  http://localhost/system/df)
+    [ "${MOCK_FAIL:-}" != system-df-api ] || { echo 'mock Docker API failure' >&2; exit 57; }
+    if [ "${MOCK_DOCKER_API:-}" = invalid ]; then
+      echo '{"ImageUsage":{"TotalSize":"248.6MB"},"BuildCacheUsage":{"TotalSize":"27.37GB"}}'
+    elif [ -f "$MOCK_ROOT/after" ]; then
+      echo '{"ImageUsage":{"TotalSize":150},"BuildCacheUsage":{"TotalSize":20}}'
+    else
+      echo '{"ImageUsage":{"TotalSize":100},"BuildCacheUsage":{"TotalSize":20}}'
+    fi ;;
 esac
 MOCK_CURL
 
@@ -206,7 +202,7 @@ export REAL_PYTHON
 run_sampler() {
   MOCK_ROOT="$tmp_dir" MOCK_FAIL="${MOCK_FAIL:-}" \
     MOCK_STATUS_CONFLICT="${MOCK_STATUS_CONFLICT:-}" \
-    MOCK_DOCKER_SUMMARY="${MOCK_DOCKER_SUMMARY:-}" PATH="$tmp_dir/mock:$PATH" \
+    MOCK_DOCKER_API="${MOCK_DOCKER_API:-}" PATH="$tmp_dir/mock:$PATH" \
     sh "$repo_root/docker/scripts/measure-four-node-disk.sh" 0 "${SAMPLER_REPORT:-$tmp_dir/report}" "$tmp_dir/por" \
     >"$tmp_dir/result" 2>"$tmp_dir/error" || { cat "$tmp_dir/error" >&2; return 1; }
 }
@@ -449,23 +445,35 @@ grep -q '"newly_finalized_blocks_observed_by_all_four_observers": "unavailable"'
 grep -q 'finalized hashes conflict' "$counter_error_report/finalized-block-count.error.txt"
 echo 'PASS: unavailable block count preserves errors and disk report, prints valid summaries, and returns nonzero.'
 
-human_docker_report="$tmp_dir/human-docker-report"
+invalid_docker_api_report="$tmp_dir/invalid-docker-api-report"
 rm -f "$tmp_dir/uptime-count" "$tmp_dir/date-count" "$tmp_dir/after"
 for observer in $observers; do
   printf '{"schema_version":1,"shadow_mode":true,"finalized_hashes":["%064x"]}\n' 1 \
     >"$tmp_dir/por/$observer/por/shadow-status.json"
 done
-if SAMPLER_REPORT="$human_docker_report" MOCK_DOCKER_SUMMARY=human run_sampler; then
+if SAMPLER_REPORT="$invalid_docker_api_report" MOCK_DOCKER_API=invalid run_sampler; then
   :
 else
-  echo 'FAIL: human-readable Docker summary prevented report generation' >&2; exit 1
+  echo 'FAIL: invalid Docker API totals prevented report generation' >&2; exit 1
 fi
 grep -q 'docker_image_storage \[Docker image storage\]: unavailable' \
-  "$human_docker_report/disk-growth-report.txt"
+  "$invalid_docker_api_report/disk-growth-report.txt"
 grep -q 'docker_build_cache \[Docker build cache\]: unavailable' \
-  "$human_docker_report/disk-growth-report.txt"
-grep -q 'scaled units are not converted' "$human_docker_report/disk-growth-report.txt"
-echo 'PASS: non-byte Docker sizes are explicitly unavailable and not converted.'
+  "$invalid_docker_api_report/disk-growth-report.txt"
+grep -q 'nonnegative integer byte count' "$invalid_docker_api_report/disk-growth-report.txt"
+echo 'PASS: invalid Docker API totals are explicitly unavailable.'
+
+failed_docker_api_report="$tmp_dir/failed-docker-api-report"
+rm -f "$tmp_dir/uptime-count" "$tmp_dir/date-count" "$tmp_dir/after"
+if SAMPLER_REPORT="$failed_docker_api_report" MOCK_FAIL=system-df-api run_sampler; then
+  :
+else
+  echo 'FAIL: Docker API failure prevented disk report generation' >&2; exit 1
+fi
+grep -q 'docker_image_storage \[Docker image storage\]: unavailable' \
+  "$failed_docker_api_report/disk-growth-report.txt"
+grep -q 'Docker API command error' "$failed_docker_api_report/disk-growth-report.txt"
+echo 'PASS: Docker API request errors are preserved while the disk report is generated.'
 
 rm "$tmp_dir/por/cordial-validator-4/por/shadow-status.json"
 missing_status_report="$tmp_dir/missing-status-report"

@@ -63,13 +63,22 @@ measure_tree() {
   printf '%s\n' "$bytes" >"$output"
 }
 
-# Record when each item is measured, so its hourly rate uses the time between
-# its own two measurements and not the time spent measuring other items.
-mark_time() {
-  if ! mark="$(awk 'NR == 1 {print $1; exit}' /proc/uptime)"; then
-    echo "ERROR: cannot read monotonic clock from /proc/uptime" >&2
-    exit 1
+# Read the monotonic clock once for both run timestamps and per-item samples.
+read_monotonic_time() {
+  clock_context="$1"
+  if ! monotonic="$(awk 'NR == 1 {print $1; exit}' /proc/uptime)"; then
+    echo "ERROR: cannot read monotonic clock for $clock_context" >&2
+    return 1
   fi
+  case "$monotonic" in
+    ''|*[!0-9.]*) echo "ERROR: invalid monotonic time for $clock_context" >&2; return 1 ;;
+  esac
+  printf '%s\n' "$monotonic"
+}
+
+# Record completed measurement times so item rates exclude other measurements.
+mark_time() {
+  mark="$(read_monotonic_time "$1 [$2]")" || exit 1
   printf '%s\t%s\t%s\n' "$1" "$2" "$mark" >>"$report_dir/$phase.times.tsv"
 }
 
@@ -84,12 +93,7 @@ record_time() {
   read -r timestamp epoch <"$tmp_dir/$label.clock" || true
   case "$timestamp" in ????-??-??T??:??:??Z) ;; *) echo "ERROR: invalid UTC $label timestamp" >&2; exit 1 ;; esac
   case "$epoch" in ''|*[!0-9]*) echo "ERROR: invalid $label epoch time" >&2; exit 1 ;; esac
-  if ! awk 'NR == 1 {print $1; exit}' /proc/uptime >"$tmp_dir/$label.monotonic"; then
-    echo "ERROR: cannot read monotonic clock from /proc/uptime" >&2
-    exit 1
-  fi
-  monotonic="$(cat "$tmp_dir/$label.monotonic")"
-  case "$monotonic" in ''|*[!0-9.]*) echo "ERROR: invalid $label monotonic time" >&2; exit 1 ;; esac
+  monotonic="$(read_monotonic_time "$label")" || exit 1
   printf '%s\n' "$timestamp" >"$report_dir/$label-at-utc.txt"
   printf '%s\n' "$epoch" >"$report_dir/$label-epoch.txt"
   printf '%s\n' "$monotonic" >"$report_dir/$label-monotonic-seconds.txt"
@@ -256,9 +260,10 @@ snapshot() {
     echo "ERROR: cannot read Docker image and cache usage" >&2
     exit 1
   fi
-  if ! docker system df --format json >"$report_dir/$phase.docker-system-df-summary.jsonl" \
-    2>"$report_dir/$phase.docker-system-df-summary.error.txt"; then
-    : >"$report_dir/$phase.docker-system-df-summary.jsonl"
+  if ! curl -fsS --max-time 30 --unix-socket /var/run/docker.sock \
+    http://localhost/system/df >"$report_dir/$phase.docker-system-df-api.json" \
+    2>"$report_dir/$phase.docker-system-df-api.error.txt"; then
+    : >"$report_dir/$phase.docker-system-df-api.json"
   fi
   mark_time docker_image_storage "Docker image storage"
   mark_time docker_build_cache "Docker build cache"

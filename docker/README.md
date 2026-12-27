@@ -124,13 +124,12 @@ during the status-snapshot window where those values are available:
   assigned to an observer.
 - Docker-root filesystem available bytes are host-wide headroom, not component
   storage growth. Other host activity can change this measurement.
-- Docker image storage and build cache are reported only when
-  `docker system df --format json` provides an integer byte string such as
-  `123B` in both snapshots. Scaled values such as `1.2MB` are unavailable; the
-  sampler does not convert rounded human-readable sizes. Raw
-  `docker system df -v` output is saved as `before.docker-system-df.txt` and
-  `after.docker-system-df.txt`; the JSON summary and any command errors are
-  saved separately.
+- Docker image storage and build cache use exact integer byte totals from the
+  Docker Engine `/system/df` API in both snapshots. The sampler saves each API
+  response as `before.docker-system-df-api.json` or
+  `after.docker-system-df-api.json`, with any request errors alongside it. Raw
+  `docker system df -v` output is also saved as `before.docker-system-df.txt`
+  and `after.docker-system-df.txt` for inspection.
 
 No grand total is computed. The host-wide filesystem measure is not additive
 with node or observer data, and shared categories are not assigned to

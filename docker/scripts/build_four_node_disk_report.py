@@ -4,7 +4,6 @@
 import json
 import math
 from pathlib import Path
-import re
 import sys
 
 
@@ -23,7 +22,6 @@ OBSERVERS = (
 )
 BLOCK_COUNT_KEY = "newly_finalized_blocks_observed_by_all_four_observers"
 PRODUCED_COUNT_KEY = "blocks_created_during_window"
-EXACT_BYTES = re.compile(r"(?:0|[1-9][0-9]*)B\Z")
 
 
 def read_integer(path):
@@ -111,52 +109,31 @@ def load_produced_count(path):
     return "unavailable", str(report.get("error", "produced block count unavailable"))
 
 
-def parse_exact_byte_value(value):
-    """Accept only Docker CLI values expressed as an integer number of bytes."""
-    if not isinstance(value, str) or EXACT_BYTES.fullmatch(value) is None:
-        return None
-    return int(value[:-1])
-
-
-def parse_docker_summary(raw):
-    """Parse Docker's JSON-lines summary without converting rounded size units."""
-    found = {"images": [], "build_cache": []}
-    errors = []
-    for line_number, line in enumerate(raw.splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError as error:
-            errors.append(f"line {line_number} is not valid JSON: {error}")
-            continue
-        if not isinstance(row, dict):
-            errors.append(f"line {line_number} is not a JSON object")
-            continue
-        kind = row.get("Type")
-        key = {"Images": "images", "Build Cache": "build_cache"}.get(kind)
-        if key is not None:
-            found[key].append(row.get("Size"))
+def parse_docker_api_summary(raw):
+    """Read exact image and build-cache totals from Docker Engine's /system/df."""
+    try:
+        report = json.loads(raw)
+    except json.JSONDecodeError as error:
+        reason = f"Docker API response is not valid JSON: {error}"
+        return {"images": (None, reason), "build_cache": (None, reason)}
+    if not isinstance(report, dict):
+        reason = "Docker API response is not a JSON object"
+        return {"images": (None, reason), "build_cache": (None, reason)}
 
     result = {}
-    for key, values in found.items():
-        if len(values) != 1:
-            result[key] = (None, f"Docker summary has {len(values)} {key} rows")
-            continue
-        exact = parse_exact_byte_value(values[0])
-        if exact is None:
-            result[key] = (
-                None,
-                f"Docker reported Size={values[0]!r}; only integer B values are exact, "
-                "and scaled units are not converted",
-            )
+    for key, field in (("images", "ImageUsage"), ("build_cache", "BuildCacheUsage")):
+        usage = report.get(field)
+        total = usage.get("TotalSize") if isinstance(usage, dict) else None
+        if type(total) is int and total >= 0:
+            result[key] = (total, None)
         else:
-            result[key] = (exact, None)
-    if errors:
-        detail = "; ".join(errors)
-        for key, (_, reason) in result.items():
-            result[key] = (None, f"Docker summary contains malformed rows: {detail}; {reason}")
+            result[key] = (None, f"Docker API {field}.TotalSize is not a nonnegative integer byte count")
     return result
+
+
+def combine_reasons(*reasons):
+    """Join distinct unavailable reasons without repeating shared errors."""
+    return "; ".join(dict.fromkeys(reason for reason in reasons if reason)) or None
 
 
 def parse_rating_exchange(path):
@@ -276,7 +253,7 @@ def build_report(report_dir):
 
     exchange_before, exchange_before_error = parse_rating_exchange(report_dir / "before.rating-exchange-bytes")
     exchange_after, exchange_after_error = parse_rating_exchange(report_dir / "after.rating-exchange-bytes")
-    exchange_reason = "; ".join(filter(None, (exchange_before_error, exchange_after_error))) or None
+    exchange_reason = combine_reasons(exchange_before_error, exchange_after_error)
     measurements.append(make_measurement(
         "shared", "rating_exchange_directory", "rating-exchange",
         exchange_before, exchange_after, times, produced_count, exchange_reason,
@@ -291,32 +268,32 @@ def build_report(report_dir):
         per_block=False,
     ))
 
-    docker_summary = {}
+    docker_api_summary = {}
     for phase in ("before", "after"):
-        path = report_dir / f"{phase}.docker-system-df-summary.jsonl"
+        path = report_dir / f"{phase}.docker-system-df-api.json"
         try:
             raw = path.read_text(encoding="utf-8")
-            parsed = parse_docker_summary(raw)
+            parsed = parse_docker_api_summary(raw)
         except OSError as error:
-            reason = f"cannot read Docker summary: {error}"
+            reason = f"cannot read Docker API snapshot: {error}"
             parsed = {"images": (None, reason), "build_cache": (None, reason)}
-        error_path = report_dir / f"{phase}.docker-system-df-summary.error.txt"
+        error_path = report_dir / f"{phase}.docker-system-df-api.error.txt"
         if error_path.exists():
             try:
                 command_error = error_path.read_text(encoding="utf-8").strip()
             except OSError as error:
-                command_error = f"cannot read Docker summary command error: {error}"
+                command_error = f"cannot read Docker API command error: {error}"
             if command_error:
                 parsed = {
-                    key: (value, f"{reason}; Docker command error: {command_error}" if reason else f"Docker command error: {command_error}")
-                    for key, (value, reason) in parsed.items()
+                    key: (None, f"Docker API command error: {command_error}")
+                    for key in parsed
                 }
-        docker_summary[phase] = parsed
+        docker_api_summary[phase] = parsed
     for key, category, label in (("images", "docker_image_storage", "Docker image storage"),
                                  ("build_cache", "docker_build_cache", "Docker build cache")):
-        initial, initial_error = docker_summary["before"][key]
-        final, final_error = docker_summary["after"][key]
-        reason = "; ".join(filter(None, (initial_error, final_error))) or None
+        initial, initial_error = docker_api_summary["before"][key]
+        final, final_error = docker_api_summary["after"][key]
+        reason = combine_reasons(initial_error, final_error)
         measurements.append(make_measurement(
             "host_wide", category, label, initial, final, times, produced_count, reason,
         ))
@@ -324,14 +301,16 @@ def build_report(report_dir):
     raw_files = {
         "before": "before.docker-system-df.txt",
         "after": "after.docker-system-df.txt",
-        "summary_before": "before.docker-system-df-summary.jsonl",
-        "summary_after": "after.docker-system-df-summary.jsonl",
+        "api_before": "before.docker-system-df-api.json",
+        "api_after": "after.docker-system-df-api.json",
     }
     raw_errors = {}
     for phase in ("before", "after"):
-        error_path = report_dir / f"{phase}.docker-system-df-summary.error.txt"
+        error_path = report_dir / f"{phase}.docker-system-df-api.error.txt"
         if error_path.exists():
-            raw_errors[phase] = error_path.read_text(encoding="utf-8").strip()
+            raw_error = error_path.read_text(encoding="utf-8").strip()
+            if raw_error:
+                raw_errors[phase] = raw_error
 
     try:
         start_at_utc = (report_dir / "start-at-utc.txt").read_text(encoding="utf-8").strip()
@@ -349,7 +328,7 @@ def build_report(report_dir):
         "produced_block_count_error": produced_error,
         "measurements": measurements,
         "docker_system_df_raw_files": raw_files,
-        "docker_summary_command_errors": raw_errors,
+        "docker_api_command_errors": raw_errors,
         "totals": None,
         "totals_note": "No grand total is computed because categories overlap or have different scopes.",
     }
@@ -389,7 +368,8 @@ def human_report(report):
             lines.append(f"  bytes/block unavailable: {item['bytes_per_block_unavailable_reason']}")
     lines.extend((
         "Host filesystem available-space change is not component storage growth.",
-        "Docker image/cache values are available only when Docker's JSON summary reports an integer B value.",
+        "Docker image/cache values come from exact byte totals in Docker Engine's /system/df API.",
+        "Docker API snapshots: before.docker-system-df-api.json, after.docker-system-df-api.json",
         "Raw docker system df -v outputs: before.docker-system-df.txt, after.docker-system-df.txt",
     ))
     return "\n".join(lines) + "\n"
