@@ -17,6 +17,9 @@ case "$interval" in
 esac
 report_dir="${2:-/tmp/cordial-cluster-disk-$(date -u +%Y%m%dT%H%M%SZ)}"
 por_data_root="$3"
+# Each validator stores its own blocks before announcing them, so together they
+# hold every block that was created, including ones the boot node never received.
+node_urls="${CORDIAL_NODE_URLS:-http://127.0.0.1:51403 http://127.0.0.1:52403 http://127.0.0.1:53403 http://127.0.0.1:54403}"
 if [ ! -d "$por_data_root" ] || [ ! -r "$por_data_root" ] || [ ! -x "$por_data_root" ]; then
   echo "ERROR: PoR data root is missing or cannot be read: $por_data_root" >&2
   exit 1
@@ -43,10 +46,12 @@ if [ -z "$docker_root" ]; then
   exit 1
 fi
 
+# Extra arguments after the output file are passed to du.
 measure_tree() {
   path="$1"
   output="$2"
-  if ! du -s -B1 -x "$path" >"$tmp_dir/du.out"; then
+  shift 2
+  if ! du -s -B1 -x "$@" "$path" >"$tmp_dir/du.out"; then
     echo "ERROR: cannot measure filesystem usage at $path" >&2
     return 1
   fi
@@ -56,6 +61,16 @@ measure_tree() {
   }
   case "$bytes" in ''|*[!0-9]*) echo "ERROR: invalid filesystem usage result for $path" >&2; return 1 ;; esac
   printf '%s\n' "$bytes" >"$output"
+}
+
+# Record when each item is measured, so its hourly rate uses the time between
+# its own two measurements and not the time spent measuring other items.
+mark_time() {
+  if ! mark="$(awk 'NR == 1 {print $1; exit}' /proc/uptime)"; then
+    echo "ERROR: cannot read monotonic clock from /proc/uptime" >&2
+    exit 1
+  fi
+  printf '%s\t%s\t%s\n' "$1" "$2" "$mark" >>"$report_dir/$phase.times.tsv"
 }
 
 record_time() {
@@ -80,9 +95,18 @@ record_time() {
   printf '%s\n' "$monotonic" >"$report_dir/$label-monotonic-seconds.txt"
 }
 
+# Both block counts use the window between these two status copies.
+mark_status_epoch() {
+  if ! date -u '+%s' >"$report_dir/$phase.status-epoch.txt"; then
+    echo "ERROR: cannot record the $phase shadow status time" >&2
+    exit 1
+  fi
+}
+
 snapshot() {
   phase="$1"
   table="$report_dir/$phase.tsv"
+  printf 'category\tidentity\tmonotonic_seconds\n' >"$report_dir/$phase.times.tsv"
   printf 'node\tlog_bytes\tvolume_bytes\tlayer_bytes\n' >"$table"
   for node in $nodes; do
     case "$node" in
@@ -122,6 +146,7 @@ snapshot() {
     fi
     log_bytes="$(cat "$tmp_dir/log-bytes")"
     case "$log_bytes" in ''|*[!0-9]*) echo "ERROR: invalid Docker log size for $node" >&2; exit 1 ;; esac
+    mark_time docker_container_logs_including_rotated "$node"
 
     if ! docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/rnode"}}{{.Type}} {{.Name}}{{end}}{{end}}' "$node" >"$tmp_dir/mount"; then
       echo "ERROR: cannot inspect /var/lib/rnode mount for $node" >&2
@@ -149,6 +174,7 @@ snapshot() {
     fi
     measure_tree "$mountpoint" "$tmp_dir/volume-bytes" || exit 1
     volume_bytes="$(cat "$tmp_dir/volume-bytes")"
+    mark_time named_node_volume "$node"
 
     if ! docker inspect --size --format '{{.SizeRw}}' "$node" >"$tmp_dir/layer-bytes"; then
       echo "ERROR: cannot inspect writable layer for $node" >&2
@@ -156,6 +182,7 @@ snapshot() {
     fi
     layer_bytes="$(cat "$tmp_dir/layer-bytes")"
     case "$layer_bytes" in ''|*[!0-9]*) echo "ERROR: invalid writable-layer size for $node" >&2; exit 1 ;; esac
+    mark_time container_writable_layer "$node"
     printf '%s\t%s\t%s\t%s\n' "$node" "$log_bytes" "$volume_bytes" "$layer_bytes" >>"$table"
   done
   observer_table="$report_dir/$phase.observers.tsv"
@@ -168,8 +195,11 @@ snapshot() {
       echo "ERROR: missing or unreadable PoR data directory for $observer: $por_dir" >&2
       exit 1
     fi
-    measure_tree "$por_dir" "$tmp_dir/observer-por-bytes" || exit 1
+    # Exclude only shadow.rs's atomic-replacement temporary file.
+    measure_tree "$por_dir" "$tmp_dir/observer-por-bytes" \
+      --exclude='shadow-status.json.tmp' || exit 1
     por_bytes="$(cat "$tmp_dir/observer-por-bytes")"
+    mark_time observer_por_directory "$observer"
     if [ ! -f "$runner_log" ] || [ ! -r "$runner_log" ]; then
       echo "ERROR: missing or unreadable runner log for $observer: $runner_log" >&2
       exit 1
@@ -180,17 +210,26 @@ snapshot() {
     fi
     runner_bytes="$(cat "$tmp_dir/runner-log-bytes")"
     case "$runner_bytes" in ''|*[!0-9]*) echo "ERROR: invalid runner log size for $observer" >&2; exit 1 ;; esac
+    mark_time observer_runner_log "$observer"
     printf '%s\t%s\t%s\n' "$observer" "$por_bytes" "$runner_bytes" >>"$observer_table"
     status_file="$por_dir/shadow-status.json"
     if [ ! -f "$status_file" ] || [ ! -r "$status_file" ]; then
       echo "ERROR: missing or unreadable shadow status for $observer: $status_file" >&2
       exit 1
     fi
+    # The window opens just before the first "before" copy.
+    if [ "$phase" = before ] && [ "$observer" = cordial-validator-1 ]; then
+      mark_status_epoch
+    fi
     if ! cp "$status_file" "$report_dir/$phase.$observer.shadow-status.json"; then
       echo "ERROR: cannot snapshot shadow status for $observer" >&2
       exit 1
     fi
   done
+  # It closes just after the last "after" copy.
+  if [ "$phase" = after ]; then
+    mark_status_epoch
+  fi
 
   rating_exchange_dir="$por_data_root/rating-exchange"
   if [ -d "$rating_exchange_dir" ]; then
@@ -202,6 +241,7 @@ snapshot() {
   else
     printf 'unavailable\n' >"$report_dir/$phase.rating-exchange-bytes"
   fi
+  mark_time rating_exchange_directory rating-exchange
 
   if ! df -B1 --output=avail "$docker_root" >"$tmp_dir/df.out"; then
     echo "ERROR: cannot measure free space on Docker filesystem $docker_root" >&2
@@ -211,6 +251,7 @@ snapshot() {
     echo "ERROR: invalid free-space result for Docker filesystem $docker_root" >&2
     exit 1
   fi
+  mark_time docker_filesystem_available_space docker_root_filesystem
   if ! docker system df -v >"$report_dir/$phase.docker-system-df.txt"; then
     echo "ERROR: cannot read Docker image and cache usage" >&2
     exit 1
@@ -219,10 +260,24 @@ snapshot() {
     2>"$report_dir/$phase.docker-system-df-summary.error.txt"; then
     : >"$report_dir/$phase.docker-system-df-summary.jsonl"
   fi
+  mark_time docker_image_storage "Docker image storage"
+  mark_time docker_build_cache "Docker build cache"
 }
 
 echo "Sampling cluster disk usage now and after ${interval}s"
+# Split the URL list into "$1", "$2", ... without expanding wildcards.
+set -f
+set -- $node_urls
+set +f
+if [ "$#" -eq 0 ]; then
+  echo "ERROR: CORDIAL_NODE_URLS lists no node" >&2
+  exit 2
+fi
 record_time start
+# The height before sampling tells the block counter where to start looking.
+if ! curl -sf --max-time 30 "${1%/}/api/status" >"$report_dir/before.status.json"; then
+  : >"$report_dir/before.status.json"
+fi
 snapshot before
 if ! sleep "$interval"; then
   echo "ERROR: sampling interval sleep failed" >&2
@@ -254,6 +309,13 @@ else
   fi
 fi
 
+produced_count_available=true
+if ! python3 "$repo_root/docker/scripts/count_produced_blocks.py" "$report_dir" "$@" \
+  >"$report_dir/produced-block-count.json" 2>"$report_dir/produced-block-count.error.txt"; then
+  produced_count_available=false
+  cat "$report_dir/produced-block-count.error.txt" >&2
+fi
+
 start_epoch="$(cat "$report_dir/start-epoch.txt")"
 end_epoch="$(cat "$report_dir/end-epoch.txt")"
 start_monotonic="$(cat "$report_dir/start-monotonic-seconds.txt")"
@@ -269,6 +331,6 @@ if ! python3 "$repo_root/docker/scripts/build_four_node_disk_report.py" "$report
   exit 1
 fi
 echo "Full snapshots and disk growth reports: $report_dir"
-if [ "$finalized_count_available" != true ]; then
+if [ "$finalized_count_available" != true ] || [ "$produced_count_available" != true ]; then
   exit 1
 fi

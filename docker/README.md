@@ -94,7 +94,7 @@ advertises the old `--consensus` flag.
 
 The cluster rotates Docker logs at 20 MB per file, with three files per node.
 The sampler requires native Linux, root access to the Docker daemon and its
-host files, GNU `find`, `du`, and `df`, and Python 3. Docker Desktop is not
+host files, GNU `find`, `du`, and `df`, `curl`, and Python 3. Docker Desktop is not
 supported: the sampler reads Docker's host log files and volume mountpoints
 directly and uses Linux `/proc/uptime`.
 
@@ -111,8 +111,8 @@ Use a new `report_dir` and supply the existing observer data root in argument
 three. The sampler does not stop containers, start observers, or delete data.
 
 Each `disk-growth-report.json` and `disk-growth-report.txt` output reports
-initial bytes, final bytes, growth, growth per hour, and bytes per finalized
-block where those values are available:
+initial bytes, final bytes, growth, growth per hour, and bytes per block created
+during the status-snapshot window where those values are available:
 
 - Each of the five node containers has separate Docker log bytes, including
   rotated logs; named `/var/lib/rnode` volume bytes; and writable-layer bytes.
@@ -137,12 +137,36 @@ with node or observer data, and shared categories are not assigned to
 individuals. The report does not rank a dominant contributor without a
 controlled comparison. Missing or invalid measurements remain unavailable.
 UTC start/end timestamps are saved; elapsed time uses the monotonic Linux
-clock. `newly_finalized_blocks_observed_by_all_four_observers` counts the
-additional common finalized-hash prefix. Bytes per block is available only
-when that exact count is positive; it is unavailable for a zero or unavailable
-count. Sequential status copies are not atomic, so the common-prefix count may
-lag the most advanced observer slightly. Conflicting or regressing finalized
-sequences make the count unavailable.
+clock. Each hourly rate uses the time between that item's own two completed
+measurements, so time spent measuring other items is not counted. In observer
+`por/` directories, only `shadow-status.json.tmp` is excluded; this is the
+temporary file used while atomically replacing `shadow-status.json`. Other
+temporary-looking files and all rating-exchange files remain in the measurement.
+
+`blocks_created_during_window` counts unique blocks, by hash, held by any of the
+four validators and timestamped between the two observer status snapshots,
+finalized or not. A validator stores its own block before announcing it, so a
+block that reached no other node is still counted. A candidate that failed its
+creator's own validation is never stored and is not counted. A block still being
+validated when its node is queried can be missed.
+
+The finalized count below uses the same two snapshots. That window lies inside
+the run's UTC interval and is read to whole seconds. The two counts can still
+differ: a block created in the window may not be finalized yet, and an earlier
+block may be finalized during it.
+
+The default node URLs are `http://127.0.0.1:51403`, `52403`, `53403`, and
+`54403`. Set `CORDIAL_NODE_URLS` to a space-separated list to query others
+(with `sudo`, pass it as `sudo CORDIAL_NODE_URLS="..." sh ...`). If any listed
+node cannot be read, the count is unavailable, the disk report is still written,
+and the sampler exits nonzero.
+
+`newly_finalized_blocks_observed_by_all_four_observers` counts the additional
+common finalized-hash prefix. Bytes per block uses `blocks_created_during_window`
+and is available only when that produced count is positive. Sequential status
+copies are not atomic, so the finalized common-prefix count may lag the most
+advanced observer slightly. Conflicting or regressing finalized sequences make
+the finalized count unavailable.
 
 ### Controlled experiment
 

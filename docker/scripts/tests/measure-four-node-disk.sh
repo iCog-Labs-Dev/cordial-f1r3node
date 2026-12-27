@@ -3,7 +3,6 @@ set -eu
 
 repo_root="$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)"
 tmp_dir="$(mktemp -d)"
-trap 'rm -rf "$tmp_dir"' EXIT
 mkdir -p "$tmp_dir/mock" "$tmp_dir/por/rating-exchange" "$tmp_dir/por/evidence" "$tmp_dir/volumes"
 printf 'evidence fixture must not be attributed to an observer\n' >"$tmp_dir/por/evidence/large-evidence.json"
 
@@ -20,6 +19,12 @@ for observer in $observers; do
   printf '{"schema_version":1,"shadow_mode":true,"finalized_hashes":["%064x"]}\n' 1 \
     >"$tmp_dir/por/$observer/por/shadow-status.json"
 done
+temporary_status="$tmp_dir/por/cordial-validator-1/por/shadow-status.json.tmp"
+kept_tmp="$tmp_dir/por/cordial-validator-1/por/unrelated.tmp"
+kept_hidden_tmp="$tmp_dir/por/cordial-validator-1/por/.tmp-review"
+dd if=/dev/zero of="$temporary_status" bs=1048576 count=1 2>/dev/null
+dd if=/dev/zero of="$kept_tmp" bs=8192 count=1 2>/dev/null
+dd if=/dev/zero of="$kept_hidden_tmp" bs=8192 count=1 2>/dev/null
 
 cat >"$tmp_dir/mock/docker" <<'MOCK_DOCKER'
 #!/bin/sh
@@ -99,10 +104,11 @@ MOCK_DF
 cat >"$tmp_dir/mock/du" <<'MOCK_DU'
 #!/bin/sh
 [ "${MOCK_FAIL:-}" != du ] && [ "${MOCK_FAIL:-}" != permission ] || exit 52
-[ "${MOCK_PERMISSION_CHECK:-}" = 1 ] || printf '%s\n' "$4" >>"$MOCK_ROOT/du-paths"
-case "$4" in
+for argument do path="$argument"; done
+[ "${MOCK_PERMISSION_CHECK:-}" = 1 ] || printf '%s\n' "$*" >>"$MOCK_ROOT/du-paths"
+case "$path" in
+  */por) exec /usr/bin/du -s -B1 -x --exclude='shadow-status.json.tmp' "$path" ;;
   */rating-exchange) if [ -f "$MOCK_ROOT/after" ]; then echo '25 0'; else echo '20 0'; fi ;;
-  */por) if [ -f "$MOCK_ROOT/after" ]; then echo '17 0'; else echo '10 0'; fi ;;
   *) if [ -f "$MOCK_ROOT/after" ]; then echo '120 0'; else echo '100 0'; fi ;;
 esac
 MOCK_DU
@@ -117,6 +123,31 @@ while [ "$#" -gt 0 ]; do
 done
 for file in "$directory"/$pattern; do [ -f "$file" ] && /usr/bin/wc -c <"$file"; done
 MOCK_FIND
+
+cat >"$tmp_dir/mock/curl" <<'MOCK_CURL'
+#!/bin/sh
+[ "${MOCK_FAIL:-}" != curl ] || exit 56
+for argument do url="$argument"; done
+case "$url" in
+  */api/status) echo '{"lastFinalizedBlockNumber":1}' ;;
+esac
+MOCK_CURL
+
+cat >"$tmp_dir/mock/python3" <<'MOCK_PYTHON'
+#!/bin/sh
+# The block counter has its own unit tests; here it only returns a fixed result.
+case "$1" in
+  */count_produced_blocks.py)
+    printf '%s\n' "$*" >"$2/counter-arguments"
+    if [ ! -s "$2/before.status.json" ]; then
+      echo 'ERROR: produced block count unavailable' >&2
+      echo '{"blocks_created_during_window":"unavailable"}'
+      exit 1
+    fi
+    echo '{"blocks_created_during_window":7}' ;;
+  *) exec "$REAL_PYTHON" "$@" ;;
+esac
+MOCK_PYTHON
 
 cat >"$tmp_dir/mock/sleep" <<'MOCK_SLEEP'
 #!/bin/sh
@@ -141,6 +172,7 @@ MOCK_SLEEP
 cat >"$tmp_dir/mock/date" <<'MOCK_DATE'
 #!/bin/sh
 set -eu
+if [ "${2:-}" = '+%s' ]; then echo 1000; exit 0; fi
 count=0
 if [ "${MOCK_PERMISSION_CHECK:-}" != 1 ]; then
   if [ -f "$MOCK_ROOT/date-count" ]; then count="$(cat "$MOCK_ROOT/date-count")"; fi
@@ -155,15 +187,7 @@ cat >"$tmp_dir/mock/awk" <<'MOCK_AWK'
 last=""
 for argument do last="$argument"; done
 if [ "$last" = /proc/uptime ]; then
-  count=0
-  if [ "${MOCK_PERMISSION_CHECK:-}" = 1 ]; then
-    echo 100.25
-  else
-    if [ -f "$MOCK_ROOT/uptime-count" ]; then count="$(cat "$MOCK_ROOT/uptime-count")"; fi
-    count=$((count + 1))
-    printf '%s\n' "$count" >"$MOCK_ROOT/uptime-count"
-    if [ "$count" -eq 1 ]; then echo 100.00; else echo 100.25; fi
-  fi
+  if [ -f "$MOCK_ROOT/after" ]; then echo 100.25; else echo 100.00; fi
 else
   exec /usr/bin/awk "$@"
 fi
@@ -176,6 +200,8 @@ exec /usr/bin/wc "$@"
 MOCK_WC
 
 chmod +x "$tmp_dir/mock/"*
+REAL_PYTHON="$(command -v python3)"
+export REAL_PYTHON
 
 run_sampler() {
   MOCK_ROOT="$tmp_dir" MOCK_FAIL="${MOCK_FAIL:-}" \
@@ -200,6 +226,29 @@ if [ "$(id -u)" -eq 0 ]; then
   fi
 fi
 
+deny_access() {
+  denied_path="$1"
+  original_mode="$(stat -c '%a' "$denied_path")"
+  permission_restore_needed=true
+  chmod 000 "$denied_path"
+}
+
+restore_access() {
+  if [ "${permission_restore_needed:-false}" = true ]; then
+    if chmod "$original_mode" "$denied_path"; then
+      permission_restore_needed=false
+    fi
+  fi
+}
+
+cleanup() {
+  restore_access
+  rm -rf "$tmp_dir"
+}
+
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
 run_permission_sampler() {
   if [ "$permission_runner" = nobody ]; then
     runuser -u nobody -- /usr/bin/env MOCK_ROOT="$tmp_dir" MOCK_FAIL= MOCK_PERMISSION_CHECK=1 PATH="$tmp_dir/mock:$PATH" \
@@ -215,23 +264,27 @@ run_permission_sampler() {
 run_sampler
 awk -F '\t' 'NR == 2 && $2 != 11 {exit 1} NR > 2 && ($2 != 4 || $3 != 120 || $4 != 15) {exit 1} END {if (NR != 6) exit 1}' \
   "$tmp_dir/report/after.tsv"
-awk -F '\t' 'NR == 1 {next} $2 != 10 || $3 != 1 {exit 1} END {if (NR != 5) exit 1}' \
+awk -F '\t' 'NR == 1 {next} $2 < 1 || $3 != 1 {exit 1} END {if (NR != 5) exit 1}' \
   "$tmp_dir/report/before.observers.tsv"
-awk -F '\t' 'NR == 1 {if ($1 != "observer" || $2 != "por_data_bytes" || $3 != "runner_log_bytes") exit 1} NR > 1 && ($2 != 17 || $3 != 4) {exit 1} END {if (NR != 5) exit 1}' \
+awk -F '\t' 'NR == 1 {if ($1 != "observer" || $2 != "por_data_bytes" || $3 != "runner_log_bytes") exit 1} NR > 1 && ($2 < 1 || $3 != 4) {exit 1} END {if (NR != 5) exit 1}' \
   "$tmp_dir/report/after.observers.tsv"
 grep -q '^20$' "$tmp_dir/report/before.rating-exchange-bytes"
 grep -q '^25$' "$tmp_dir/report/after.rating-exchange-bytes"
 grep -q '^1000$' "$tmp_dir/report/start-epoch.txt"
 grep -q '^1000$' "$tmp_dir/report/end-epoch.txt"
+grep -q '^1000$' "$tmp_dir/report/before.status-epoch.txt"
+grep -q '^1000$' "$tmp_dir/report/after.status-epoch.txt"
+grep -q ' http://127.0.0.1:51403 http://127.0.0.1:52403 http://127.0.0.1:53403 http://127.0.0.1:54403$' \
+  "$tmp_dir/report/counter-arguments"
 grep -q '^0.25$' "$tmp_dir/report/elapsed-seconds.txt"
 grep -q '"newly_finalized_blocks_observed_by_all_four_observers": 2' \
   "$tmp_dir/report/finalized-block-count.json"
 grep -q 'Elapsed seconds: 0.25' "$tmp_dir/report/disk-growth-report.txt"
-grep -q 'observer_por_directory \[cordial-validator-1\]: 10 | 17 | 7 | 100800.0 | 3.5' \
+grep -q 'observer_por_directory \[cordial-validator-1\]:' \
   "$tmp_dir/report/disk-growth-report.txt"
-grep -q 'rating_exchange_directory \[rating-exchange\]: 20 | 25 | 5 | 72000.0 | 2.5' \
+grep -q 'rating_exchange_directory \[rating-exchange\]: 20 | 25 | 5 | 72000.0 | 0.71' \
   "$tmp_dir/report/disk-growth-report.txt"
-grep -q 'docker_image_storage \[Docker image storage\]: 100 | 150 | 50 | 720000.0 | 25.0' \
+grep -q 'docker_image_storage \[Docker image storage\]: 100 | 150 | 50 | 720000.0 | 7.14' \
   "$tmp_dir/report/disk-growth-report.txt"
 grep -q 'docker_build_cache \[Docker build cache\]: 20 | 20 | 0 | 0.0 | 0.0' \
   "$tmp_dir/report/disk-growth-report.txt"
@@ -257,6 +310,25 @@ fi
 grep -q 'docker_filesystem_available_space \[docker_root_filesystem\]: 1000 | 900 | -100' \
   "$tmp_dir/report/disk-growth-report.txt"
 grep -q 'Full snapshots and disk growth reports:' "$tmp_dir/result"
+grep -q 'Blocks created between the status snapshots, across the queried nodes: 7' \
+  "$tmp_dir/report/disk-growth-report.txt"
+observer_calls="$(grep -c -- '--exclude=shadow-status.json.tmp .*/por/cordial-validator-./por$' "$tmp_dir/du-paths")"
+[ "$observer_calls" -eq 8 ] || { echo 'FAIL: temporary observer files were not excluded' >&2; exit 1; }
+if grep '/rating-exchange$' "$tmp_dir/du-paths" | grep -q -- '--exclude'; then
+  echo 'FAIL: rating-exchange files must be measured in full' >&2; exit 1
+fi
+observer_measured="$(awk -F '\t' '$1 == "cordial-validator-1" {print $2}' "$tmp_dir/report/after.observers.tsv")"
+observer_exact="$(/usr/bin/du -s -B1 -x --exclude='shadow-status.json.tmp' \
+  "$tmp_dir/por/cordial-validator-1/por" | awk 'NR == 1 {print $1}')"
+observer_broad="$(/usr/bin/du -s -B1 -x --exclude='*.tmp' --exclude='.tmp-*' \
+  "$tmp_dir/por/cordial-validator-1/por" | awk 'NR == 1 {print $1}')"
+[ "$observer_measured" = "$observer_exact" ] || {
+  echo 'FAIL: observer measurement does not match the exact status-file exclusion' >&2; exit 1;
+}
+[ "$observer_exact" -gt "$observer_broad" ] || {
+  echo 'FAIL: unrelated temporary-looking observer files were excluded' >&2; exit 1;
+}
+echo 'PASS: only temporary observer status files are excluded; other observer and exchange files are measured.'
 echo 'PASS: five nodes and four independent observers report separate storage categories, including rotated logs and shared exchange.'
 echo 'PASS: observer and exchange growth plus actual UTC elapsed time are recorded.'
 
@@ -285,31 +357,31 @@ if [ "$permission_runner_available" = true ]; then
   : >"$permission_error"
   chmod 777 "$tmp_dir" "$permission_report" "$permission_result" "$permission_error"
 
-  chmod 000 "$tmp_dir/por/cordial-validator-4/por"
+  deny_access "$tmp_dir/por/cordial-validator-4/por"
   if run_permission_sampler; then
-    chmod 700 "$tmp_dir/por/cordial-validator-4/por"
+    restore_access
     echo 'FAIL: unreadable observer data directory was accepted' >&2; exit 1
   fi
   grep -q 'missing or unreadable PoR data directory for cordial-validator-4' "$permission_error"
-  chmod 700 "$tmp_dir/por/cordial-validator-4/por"
+  restore_access
   echo "PASS: unreadable observer data directory rejected under $permission_runner identity."
 
-  chmod 000 "$tmp_dir/por/cordial-validator-3/runner.log"
+  deny_access "$tmp_dir/por/cordial-validator-3/runner.log"
   if run_permission_sampler; then
-    chmod 600 "$tmp_dir/por/cordial-validator-3/runner.log"
+    restore_access
     echo 'FAIL: unreadable observer runner log was accepted' >&2; exit 1
   fi
   grep -q 'missing or unreadable runner log for cordial-validator-3' "$permission_error"
-  chmod 600 "$tmp_dir/por/cordial-validator-3/runner.log"
+  restore_access
   echo "PASS: unreadable observer runner log rejected under $permission_runner identity."
 
-  chmod 000 "$tmp_dir/por/rating-exchange"
+  deny_access "$tmp_dir/por/rating-exchange"
   if run_permission_sampler; then
-    chmod 700 "$tmp_dir/por/rating-exchange"
+    restore_access
     echo 'FAIL: unreadable shared rating exchange was accepted' >&2; exit 1
   fi
   grep -q 'shared rating-exchange directory is unreadable' "$permission_error"
-  chmod 700 "$tmp_dir/por/rating-exchange"
+  restore_access
   echo "PASS: unreadable shared rating exchange rejected under $permission_runner identity."
 else
   echo 'SKIP: unreadable observer por/, runner.log, and rating-exchange permission tests (no usable unprivileged runner as root).'
@@ -405,5 +477,16 @@ fi
 grep -q 'missing or unreadable shadow status for cordial-validator-4' "$tmp_dir/error"
 echo 'PASS: missing shadow-status.json during snapshotting is an explicit error.'
 
+failed_count_report="$tmp_dir/failed-count-report"
+rm -f "$tmp_dir/after"
+printf '{"schema_version":1,"shadow_mode":true,"finalized_hashes":["%064x"]}\n' 1 \
+  >"$tmp_dir/por/cordial-validator-4/por/shadow-status.json"
+if SAMPLER_REPORT="$failed_count_report" MOCK_FAIL=curl run_sampler; then
+  echo 'FAIL: unavailable produced block count returned success' >&2; exit 1
+fi
+grep -q 'across the queried nodes: unavailable' "$failed_count_report/disk-growth-report.txt"
+echo 'PASS: unavailable produced block count keeps the disk report and returns nonzero.'
+
+python3 "$repo_root/docker/scripts/tests/test_count_produced_blocks.py"
 python3 "$repo_root/docker/scripts/tests/test_count_four_observer_finalized_blocks.py"
 python3 "$repo_root/docker/scripts/tests/test_build_four_node_disk_report.py"

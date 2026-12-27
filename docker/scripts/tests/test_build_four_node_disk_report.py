@@ -80,12 +80,45 @@ class ReportTests(unittest.TestCase):
             )
         (self.root / "before.docker-system-df-summary.jsonl").write_text(docker_before, encoding="utf-8")
         (self.root / "after.docker-system-df-summary.jsonl").write_text(docker_after, encoding="utf-8")
+        self.write_times("before", 100.0)
+        self.write_times("after", 1900.0)
         (self.root / "elapsed-seconds.txt").write_text("1800.00\n", encoding="utf-8")
         (self.root / "start-at-utc.txt").write_text("2026-01-01T00:00:00Z\n", encoding="utf-8")
         (self.root / "end-at-utc.txt").write_text("2026-01-01T00:30:00Z\n", encoding="utf-8")
         (self.root / "finalized-block-count.json").write_text(json.dumps({
             REPORT.BLOCK_COUNT_KEY: block_count,
         }), encoding="utf-8")
+        (self.root / "produced-block-count.json").write_text(json.dumps({
+            REPORT.PRODUCED_COUNT_KEY: 10,
+        }), encoding="utf-8")
+
+    def write_times(self, phase, seconds, overrides=None):
+        keys = [(category, node) for node in self.nodes for category in (
+            "docker_container_logs_including_rotated", "named_node_volume", "container_writable_layer")]
+        keys += [(category, observer) for observer in self.observers for category in (
+            "observer_por_directory", "observer_runner_log")]
+        keys += [("rating_exchange_directory", "rating-exchange"),
+                 ("docker_filesystem_available_space", "docker_root_filesystem"),
+                 ("docker_image_storage", "Docker image storage"),
+                 ("docker_build_cache", "Docker build cache")]
+        rows = ["category\tidentity\tmonotonic_seconds"]
+        rows += [f"{key[0]}\t{key[1]}\t{(overrides or {}).get(key, seconds)}" for key in keys]
+        (self.root / f"{phase}.times.tsv").write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    def test_hourly_rate_uses_the_items_own_interval(self):
+        key = ("named_node_volume", "cordial-boot")
+        self.write_times("after", 1900.0, {key: 1000.0})
+        report = REPORT.build_report(self.root)
+        self.assertEqual(self.find(report, *key)["interval_seconds"], 900.0)
+        self.assertEqual(self.find(report, *key)["growth_bytes_per_hour"], 200.0)
+        other = self.find(report, "named_node_volume", "cordial.validator1")
+        self.assertEqual(other["growth_bytes_per_hour"], 100.0)
+
+    def test_produced_block_count_is_reported_or_unavailable(self):
+        self.assertEqual(REPORT.build_report(self.root)[REPORT.PRODUCED_COUNT_KEY], 10)
+        (self.root / "produced-block-count.json").write_text(
+            json.dumps({REPORT.PRODUCED_COUNT_KEY: 9}), encoding="utf-8")
+        self.assertEqual(REPORT.build_report(self.root)[REPORT.PRODUCED_COUNT_KEY], 9)
 
     def find(self, report, category, identity):
         return next(item for item in report["measurements"]
@@ -126,6 +159,7 @@ class ReportTests(unittest.TestCase):
 
     def test_zero_elapsed_seconds_is_valid_but_hourly_rates_are_unavailable(self):
         (self.root / "elapsed-seconds.txt").write_text("0\n", encoding="utf-8")
+        self.write_times("after", 100.0)
         report = REPORT.build_report(self.root)
         self.assertEqual(report["elapsed_seconds"], 0)
         volume = self.find(report, "named_node_volume", "cordial-boot")
@@ -133,15 +167,15 @@ class ReportTests(unittest.TestCase):
         self.assertIsNone(volume["growth_bytes_per_hour"])
         self.assertEqual(
             volume["growth_bytes_per_hour_unavailable_reason"],
-            "elapsed seconds must be positive",
+            "measurement interval must be positive",
         )
 
-    def test_growth_hourly_rates_and_bytes_per_finalized_block(self):
+    def test_growth_hourly_rates_and_bytes_per_created_block(self):
         report = REPORT.build_report(self.root)
         volume = self.find(report, "named_node_volume", "cordial-boot")
         self.assertEqual(volume["growth_bytes"], 50)
         self.assertEqual(volume["growth_bytes_per_hour"], 100.0)
-        self.assertEqual(volume["bytes_per_finalized_block"], 10.0)
+        self.assertEqual(volume["bytes_per_block"], 5.0)
 
     def test_docker_cli_exact_byte_values_are_reported(self):
         report = REPORT.build_report(self.root)
@@ -183,14 +217,17 @@ class ReportTests(unittest.TestCase):
         self.assertEqual((self.root / report["docker_system_df_raw_files"]["after"]).read_text(),
                          "raw docker system df -v after\n")
 
-    def test_zero_or_unavailable_block_count_means_no_bytes_per_block(self):
+    def test_zero_or_unavailable_produced_count_means_no_bytes_per_block(self):
         for count in (0, "unavailable"):
             with self.subTest(count=count):
-                self.write_snapshots(block_count=count)
+                self.write_snapshots()
+                (self.root / "produced-block-count.json").write_text(json.dumps({
+                    REPORT.PRODUCED_COUNT_KEY: count,
+                }), encoding="utf-8")
                 report = REPORT.build_report(self.root)
                 volume = self.find(report, "named_node_volume", "cordial-boot")
-                self.assertIsNone(volume["bytes_per_finalized_block"])
-                self.assertIn("finalized block count", volume["bytes_per_finalized_block_unavailable_reason"])
+                self.assertIsNone(volume["bytes_per_block"])
+                self.assertIn("produced block count", volume["bytes_per_block_unavailable_reason"])
 
     def test_human_report_has_no_aggregate_and_names_scopes(self):
         human = REPORT.human_report(REPORT.build_report(self.root))

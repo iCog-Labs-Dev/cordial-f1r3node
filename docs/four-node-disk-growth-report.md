@@ -3,6 +3,10 @@
 Issue: [#267](https://github.com/iCog-Labs-Dev/cordial-f1r3node/issues/267)
 Date of runs: 2026-12-25
 
+These figures are from the earlier run and use its original counting and timing
+method. Rerun the experiment after the issue 267 sampler changes before using
+this report as the current result.
+
 ## Result
 
 **Node volumes are the dominant source of disk growth: 91.5% of measured growth in the 30-minute run.** Inside the volumes, `rspace` is the largest folder (42.8%), followed by `reporting` (29.6%).
@@ -20,7 +24,8 @@ MB means 1,000,000 bytes. Images and build cache are shared across the host and 
 ## Test conditions
 
 - Duration: 1801.84 s (2026-12-25T08:35:46Z to 09:05:47Z)
-- Finalized blocks: 676 newly finalized blocks observed by all four observers. This is not a count of all blocks produced.
+- Blocks created during the window: 664 unique blocks with a timestamp inside it, as seen by the boot node. Counted from the node's block API after the run.
+- Finalized blocks: 676 newly finalized blocks observed by all four observers. This can exceed the number created, because blocks made before the window can be finalized during it.
 - Cluster: one boot node and four validators, started from a fresh reset
 - Load: heartbeat blocks only, no transactions submitted
 - Observers: four `live_por_shadow` observers, default mode, no rating keys
@@ -28,6 +33,8 @@ MB means 1,000,000 bytes. Images and build cache are shared across the host and 
 - Node image: `cordial-f1r3node:local`, `sha256:6d8aa16e6b7744d3e6e2e7f45c7dcac4047263e560cefd6fd405145e005e2938`, created 2026-12-25T10:16:33+03:00
 - Observer binary toolchain: not recorded
 - Host: 15 GiB RAM, 4 GiB swap, 335G disk
+
+Hourly figures for this run divide by the whole 1801.84 s, which includes time spent taking snapshots, so they may be low by up to about 0.1%. Temporary observer files were not excluded in this run. The sampler has since been changed on both points; this run was not repeated.
 
 ## Growth per node container
 
