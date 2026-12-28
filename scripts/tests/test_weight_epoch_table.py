@@ -67,6 +67,13 @@ class WeightEpochTableTests(unittest.TestCase):
         self.assertIn("| v4_update | - | 2 |", text)
         self.assertIn("penalty_admission (ms)", (self.output / "index.html").read_text())
 
+    def test_chart_renders_every_setup(self):
+        svg = weight_epoch_table.chart("stage", {"v4_update": 1.0, "v10_update": 2.0})
+        self.assertEqual(svg.count("<rect"), 2)
+        self.assertIn(">v4_update</text>", svg)
+        self.assertIn(">v10_update</text>", svg)
+        self.assertEqual(svg.count("</svg>"), 1)
 
+        
 if __name__ == "__main__":
     unittest.main()

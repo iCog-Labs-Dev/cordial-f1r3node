@@ -50,7 +50,7 @@ def chart(title, values):
         svg += [f"<text x='170' y='{y + 13}' text-anchor='end'>{setup}</text>",
                 f"<rect x='178' y='{y}' width='{width:.1f}' height='17' fill='#4477aa'/>",
                 f"<text x='{184 + width:.1f}' y='{y + 13}'>{value:.4g}</text>"]
-        return "".join(svg) + "</svg>"
+    return "".join(svg) + "</svg>"
 
 
 def write_index(output):
