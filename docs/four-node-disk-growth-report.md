@@ -28,7 +28,8 @@ and host free space are listed separately below.
 - Load: heartbeat blocks only, no transactions submitted
 - Observers: four `live_por_shadow` observers, default mode, no rating keys; the `rating-exchange` directory was absent at both measurements
 - Node image: `cordial-f1r3node:local`, `sha256:6d8aa16e6b7744d3e6e2e7f45c7dcac4047263e560cefd6fd405145e005e2938`, created 2026-12-25T10:16:33+03:00
-- Observer binary toolchain and host configuration: not recorded with this run
+- Host specs queried 2026-12-28: Arch Linux, kernel `7.3.9-arch1-1`, x86_64; Intel Core i7-1355U (10 cores, 12 logical CPUs); 15 GiB RAM and 4 GiB swap; 1 TB NVMe device with a 335 GB ext4 root partition. During the run, Docker filesystem free space decreased by 192,647,168 bytes, from 222,138,281,984 to 221,945,634,816 bytes.
+- Docker client and Compose versions queried 2026-12-28: 29.10.2 and 5.8.1.
 
 The December 27 run recorded whole seconds and included both boundary seconds
 in full. All bytes-per-block figures use the original count of 668.
