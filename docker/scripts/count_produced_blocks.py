@@ -23,75 +23,56 @@ def fetch_json(url):
         return json.load(response)
 
 
-def fetch_heights(node_url, low, high, fetch):
-    rows = fetch(f"{node_url}/api/blocks/{low}/{high}")
+def fetch_blocks(url, fetch):
+    try:
+        rows = fetch(url)
+    except HTTPError as error:
+        error.close()
+        raise ValueError(f"block request failed at {url}: {error}") from error
     if not isinstance(rows, list):
-        raise ValueError(f"unexpected block list response at height {low}")
+        raise ValueError(f"unexpected block list response from {url}")
     return [row["blockInfo"] for row in rows]
 
 
-def read_to_tip(node_url, first, end_ms, fetch):
-    """Read blocks upward from a height until past the window or at the tip.
-
-    The node can answer HTTP 500 for a range that goes past its newest block,
-    so a failed range is read again one height at a time.
-    """
-    blocks = {}
-    low = first
-    for _ in range(MAX_REQUESTS):
-        size = HEIGHTS_PER_REQUEST
-        try:
-            chunk = fetch_heights(node_url, low, low + size - 1, fetch)
-        except HTTPError:
-            size = 1
-            chunk = fetch_heights(node_url, low, low, fetch)
-        for block in chunk:
-            blocks[block["blockHash"]] = (block["blockNumber"], block["timestamp"])
-        if not chunk or min(block["timestamp"] for block in chunk) > end_ms:
-            return blocks, None
-        low += size
-    raise ValueError("did not reach the end of the sampling window")
-
-
-def read_until_error(node_url, first, end_ms, fetch):
-    """Like read_to_tip, but keep the blocks read before an HTTP error."""
-    seen = {}
-
-    def recording_fetch(url):
-        rows = fetch(url)
-        if isinstance(rows, list):
-            for row in rows:
-                block = row["blockInfo"]
-                seen[block["blockHash"]] = (block["blockNumber"], block["timestamp"])
-        return rows
-
-    try:
-        return read_to_tip(node_url, first, end_ms, recording_fetch)
-    except HTTPError as error:
-        return seen, error
+def wait_for_tip(node_url, end_ms, fetch, sleep):
+    """Pin the upper height before paging so no request needs to go past the tip."""
+    for attempt in range(ATTEMPTS):
+        latest = fetch_blocks(f"{node_url}/api/blocks/1", fetch)
+        if latest:
+            tip = max(block["blockNumber"] for block in latest)
+            if any(block["timestamp"] > end_ms for block in latest if block["blockNumber"] == tip):
+                return tip
+        if attempt + 1 < ATTEMPTS:
+            sleep(SECONDS_BETWEEN_ATTEMPTS)
+    raise ValueError("node showed no block newer than the window")
 
 
 def window_hashes(start_ms, end_ms, start_height, node_url, fetch, sleep):
     """Hashes one node holds whose timestamp is inside [start_ms, end_ms]."""
     first = max(0, start_height - HEIGHTS_BELOW_START)
-    for attempt in range(ATTEMPTS):
-        blocks, error = read_until_error(node_url, first, end_ms, fetch)
-        # A block newer than the window proves the whole window has been read.
-        if any(stamp > end_ms for _, stamp in blocks.values()):
-            break
-        if attempt + 1 < ATTEMPTS:
-            sleep(SECONDS_BETWEEN_ATTEMPTS)
-    else:
-        detail = f": {error}" if error else ""
-        raise ValueError(f"node showed no block newer than the window{detail}")
+    tip = wait_for_tip(node_url, end_ms, fetch, sleep)
+    if tip < first or tip - first + 1 > MAX_REQUESTS * HEIGHTS_PER_REQUEST:
+        raise ValueError(f"cannot sample height range {first} through {tip}")
 
-    heights = {height for height, _ in blocks.values()}
-    missing = sorted(set(range(first, max(heights) + 1)) - heights)
-    if missing:
-        raise ValueError(f"node returned no blocks at {len(missing)} heights, first {missing[0]}")
-    if first > 0 and min(stamp for _, stamp in blocks.values()) >= start_ms:
+    found = set()
+    reached_start = first == 0
+    for low in range(first, tip + 1, HEIGHTS_PER_REQUEST):
+        high = min(low + HEIGHTS_PER_REQUEST - 1, tip)
+        blocks = fetch_blocks(f"{node_url}/api/blocks/{low}/{high}", fetch)
+        # Check the requested upper bound even when the last page is truncated.
+        heights = {block["blockNumber"] for block in blocks}
+        missing = sorted(set(range(low, high + 1)) - heights)
+        if missing:
+            raise ValueError(f"node returned no blocks at {len(missing)} heights, first {missing[0]}")
+        for block in blocks:
+            stamp = block["timestamp"]
+            if stamp < start_ms:
+                reached_start = True
+            elif stamp <= end_ms:
+                found.add(block["blockHash"])
+    if not reached_start:
         raise ValueError("fetched heights do not reach back to the start of the window")
-    return {key for key, (_, stamp) in blocks.items() if start_ms <= stamp <= end_ms}
+    return found
 
 
 def count_blocks(start_ms, end_ms, start_height, node_urls, fetch=fetch_json, sleep=time.sleep):
@@ -115,9 +96,10 @@ def main(argv=None):
         return 2
     report_dir = Path(arguments[0])
     try:
-        start_ms = int((report_dir / "before.status-epoch.txt").read_text()) * 1000
-        # Epoch files hold whole seconds, so include all of the last second.
-        end_ms = int((report_dir / "after.status-epoch.txt").read_text()) * 1000 + 999
+        start_ms = int((report_dir / "before.status-epoch-ms.txt").read_text())
+        end_ms = int((report_dir / "after.status-epoch-ms.txt").read_text())
+        if end_ms < start_ms:
+            raise ValueError("status snapshot clock moved backwards")
         status = json.loads((report_dir / "before.status.json").read_text())
         start_height = int(status["lastFinalizedBlockNumber"])
         node_urls = [url.rstrip("/") for url in arguments[1:]]

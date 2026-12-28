@@ -94,7 +94,7 @@ advertises the old `--consensus` flag.
 
 The cluster rotates Docker logs at 20 MB per file, with three files per node.
 The sampler requires native Linux, root access to the Docker daemon and its
-host files, GNU `find`, `du`, and `df`, `curl`, and Python 3. Docker Desktop is not
+host files, GNU `date`, `find`, `du`, and `df`, `curl`, and Python 3. Docker Desktop is not
 supported: the sampler reads Docker's host log files and volume mountpoints
 directly and uses Linux `/proc/uptime`.
 
@@ -149,10 +149,16 @@ block that reached no other node is still counted. A candidate that failed its
 creator's own validation is never stored and is not counted. A block still being
 validated when its node is queried can be missed.
 
-The finalized count below uses the same two snapshots. That window lies inside
-the run's UTC interval and is read to whole seconds. The two counts can still
-differ: a block created in the window may not be finalized yet, and an earlier
-block may be finalized during it.
+The sampler records Unix milliseconds immediately before the first status copy
+and after the last one in `before.status-epoch-ms.txt` and
+`after.status-epoch-ms.txt`. The production count includes both endpoints.
+The finalized count uses the same snapshots. A block created in the window
+may still await finalization, while an earlier block may finalize during it.
+
+For each validator, the counter polls `/api/blocks/1` until the latest height
+contains a block newer than the window. It then reads through that height in
+bounded ranges. A failed request or missing height makes the production count
+and bytes per block unavailable.
 
 The default node URLs are `http://127.0.0.1:51403`, `52403`, `53403`, and
 `54403`. Set `CORDIAL_NODE_URLS` to a space-separated list to query others

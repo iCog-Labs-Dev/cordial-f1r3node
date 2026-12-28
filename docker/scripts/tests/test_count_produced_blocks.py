@@ -18,14 +18,23 @@ COUNTER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(COUNTER)
 
 
-def chain(tip, per_height=2, skip=()):
+def chain(tip, per_height=2, skip=(), extra=()):
     """A fake node: blocks at height h are stamped h * 1000 ms."""
     def fetch(url):
-        low, high = (int(part) for part in url.split("/")[-2:])
-        return [{"blockInfo": {"blockHash": f"{height}-{index}", "blockNumber": height,
-                               "timestamp": height * 1000}}
-                for height in range(low, min(high, tip) + 1) if height not in skip
+        if url.endswith("/api/blocks/1"):
+            low = high = tip
+        else:
+            low, high = (int(part) for part in url.split("/")[-2:])
+        high = min(high, tip)
+        rows = [{"blockInfo": {"blockHash": f"{height}-{index}", "blockNumber": height,
+                              "timestamp": height * 1000}}
+                for height in range(low, high + 1) if height not in skip
                 for index in range(per_height)]
+        for height, stamp in extra:
+            if low <= height <= high:
+                rows.append({"blockInfo": {"blockHash": f"extra-{height}-{stamp}",
+                                           "blockNumber": height, "timestamp": stamp}})
+        return rows
     return fetch
 
 
@@ -45,7 +54,7 @@ class ProducedBlockTests(unittest.TestCase):
             return chain(tip[0])(url)
         return fetch
 
-    def test_http_500_past_the_tip_still_counts(self):
+    def test_does_not_request_heights_past_the_tip(self):
         self.assertEqual(self.count(self.http_500_past_tip([93])), 41 * 2)
 
     def test_waits_for_a_block_newer_than_the_window(self):
@@ -66,6 +75,27 @@ class ProducedBlockTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no blocks at 1 heights"):
             self.count(chain(tip=200, skip={60}))
 
+    def test_http_error_after_a_newer_block_does_not_publish_a_partial_count(self):
+        # A competing block can be newer than a block at the next height.
+        shared = chain(tip=93, extra=[(89, 90_500)])
+
+        def interrupted(url):
+            if int(url.split("/")[-1]) >= 90:
+                raise HTTPError(url, 503, "Service Unavailable", None, None)
+            return shared(url)
+
+        with self.assertRaisesRegex(ValueError, "503"):
+            self.count(interrupted)
+
+    def test_truncated_final_page_is_an_error_even_after_a_newer_block(self):
+        def truncated(url):
+            if url.endswith("/api/blocks/1"):
+                return chain(tip=93)(url)
+            return chain(tip=91)(url)
+
+        with self.assertRaisesRegex(ValueError, "no blocks at 2 heights"):
+            self.count(truncated)
+
     def test_range_must_reach_back_before_the_window(self):
         with self.assertRaisesRegex(ValueError, "reach back"):
             self.count(chain(tip=200), start_ms=10_000)
@@ -81,16 +111,7 @@ class ProducedBlockTests(unittest.TestCase):
                                     sleep=lambda _: None)
 
     def test_block_held_by_only_one_node_is_counted_once(self):
-        shared = chain(tip=200)
-
-        def with_private_block(url):
-            rows = shared(url)
-            low, high = (int(part) for part in url.split("/")[-2:])
-            if low <= 70 <= high:
-                rows.append({"blockInfo": {"blockHash": "private", "blockNumber": 70,
-                                           "timestamp": 70_000}})
-            return rows
-
+        with_private_block = chain(tip=200, extra=[(70, 70_000)])
         self.assertEqual(self.two_nodes(with_private_block), 41 * 2 + 1)
 
     def test_one_unreadable_node_makes_the_count_an_error(self):
@@ -100,19 +121,23 @@ class ProducedBlockTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "http://b: connection refused"):
             self.two_nodes(down)
 
-    def test_window_is_the_one_between_the_status_snapshots(self):
+    def test_window_uses_milliseconds_between_the_status_snapshots(self):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory)
             # The whole run is wider than the time between the status copies.
-            for name, value in (("start-epoch", 40), ("before.status-epoch", 50),
-                                ("after.status-epoch", 90), ("end-epoch", 100)):
+            for name, value in (("start-epoch", 40), ("before.status-epoch-ms", 50_800),
+                                ("after.status-epoch-ms", 90_100), ("end-epoch", 100)):
                 (report / f"{name}.txt").write_text(f"{value}\n")
             (report / "before.status.json").write_text(
                 json.dumps({"lastFinalizedBlockNumber": 50}))
             with mock.patch.object(COUNTER, "count_blocks", return_value=3) as count, \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(COUNTER.main([directory, "http://a/", "http://b"]), 0)
-            count.assert_called_once_with(50_000, 90_999, 50, ["http://a", "http://b"])
+            count.assert_called_once_with(50_800, 90_100, 50, ["http://a", "http://b"])
+
+    def test_blocks_in_partial_seconds_outside_the_window_are_excluded(self):
+        fetch = chain(60, extra=[(50, stamp) for stamp in (50_799, 50_800, 50_900, 50_901)])
+        self.assertEqual(self.count(fetch, 50_800, 50_900), 2)
 
 
 if __name__ == "__main__":

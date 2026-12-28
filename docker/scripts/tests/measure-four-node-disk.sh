@@ -168,7 +168,10 @@ MOCK_SLEEP
 cat >"$tmp_dir/mock/date" <<'MOCK_DATE'
 #!/bin/sh
 set -eu
-if [ "${2:-}" = '+%s' ]; then echo 1000; exit 0; fi
+if [ "${2:-}" = '+%s%3N' ]; then
+  if [ -f "$MOCK_ROOT/after" ]; then echo 1000373; else echo 1000123; fi
+  exit 0
+fi
 count=0
 if [ "${MOCK_PERMISSION_CHECK:-}" != 1 ]; then
   if [ -f "$MOCK_ROOT/date-count" ]; then count="$(cat "$MOCK_ROOT/date-count")"; fi
@@ -268,8 +271,8 @@ grep -q '^20$' "$tmp_dir/report/before.rating-exchange-bytes"
 grep -q '^25$' "$tmp_dir/report/after.rating-exchange-bytes"
 grep -q '^1000$' "$tmp_dir/report/start-epoch.txt"
 grep -q '^1000$' "$tmp_dir/report/end-epoch.txt"
-grep -q '^1000$' "$tmp_dir/report/before.status-epoch.txt"
-grep -q '^1000$' "$tmp_dir/report/after.status-epoch.txt"
+grep -q '^1000123$' "$tmp_dir/report/before.status-epoch-ms.txt"
+grep -q '^1000373$' "$tmp_dir/report/after.status-epoch-ms.txt"
 grep -q ' http://127.0.0.1:51403 http://127.0.0.1:52403 http://127.0.0.1:53403 http://127.0.0.1:54403$' \
   "$tmp_dir/report/counter-arguments"
 grep -q '^0.25$' "$tmp_dir/report/elapsed-seconds.txt"

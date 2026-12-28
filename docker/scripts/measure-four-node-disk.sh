@@ -99,9 +99,9 @@ record_time() {
   printf '%s\n' "$monotonic" >"$report_dir/$label-monotonic-seconds.txt"
 }
 
-# Both block counts use the window between these two status copies.
+# Match the millisecond timestamps in the validators' block headers.
 mark_status_epoch() {
-  if ! date -u '+%s' >"$report_dir/$phase.status-epoch.txt"; then
+  if ! date -u '+%s%3N' >"$report_dir/$phase.status-epoch-ms.txt"; then
     echo "ERROR: cannot record the $phase shadow status time" >&2
     exit 1
   fi

@@ -22,7 +22,7 @@ and host free space are listed separately below.
 ## Test conditions
 
 - Duration: 1802.64 s (2026-12-27T13:55:51Z to 14:25:54Z)
-- Blocks created during the status-snapshot window: 668 unique blocks, across the queried nodes
+- The original counter reported 668 unique blocks across the queried nodes.
 - Finalized blocks: 672 newly finalized blocks observed by all four observers. This can exceed the number created because blocks made before the window can finalize during it.
 - Cluster: one boot node and four validators, started from a fresh reset
 - Load: heartbeat blocks only, no transactions submitted
@@ -30,10 +30,11 @@ and host free space are listed separately below.
 - Node image: `cordial-f1r3node:local`, `sha256:6d8aa16e6b7744d3e6e2e7f45c7dcac4047263e560cefd6fd405145e005e2938`, created 2026-12-25T10:16:33+03:00
 - Observer binary toolchain and host configuration: not recorded with this run
 
-The two block counts use the observer status-snapshot window. Blocks produced
-in that window can remain unfinalized, while blocks produced earlier can
-finalize during it. Hourly rates use each item's own before/after measurement
-times. Observer `por/` measurements exclude only `shadow-status.json.tmp`.
+The December 27 run recorded whole seconds and included both boundary seconds
+in full. All bytes-per-block figures use the original count of 668.
+The current sampler records millisecond boundaries and rejects
+incomplete height ranges. Hourly rates use each item's own before/after
+measurement times. Observer `por/` measurements exclude only `shadow-status.json.tmp`.
 
 ## Growth per node container
 
@@ -142,21 +143,42 @@ python3 docker/scripts/verify-four-node-por-shadow.py \
   --skip-node-restart --stay-live
 ```
 
-After the harness reports four-observer agreement, keep it running and use
-Terminal 2:
+Wait for the harness to print `LIVE` after its recovery check. In Terminal 2,
+capture the folder sizes for all five containers on either side of the sampler.
 
 ```sh
 read -r -p "Observer data root from Terminal 1: " por_root
 report_dir="$(mktemp -d /tmp/cordial-cluster-disk.XXXXXX)"
 printf 'Report directory: %s\n' "$report_dir"
-sudo -v
-sudo sh docker/scripts/measure-four-node-disk.sh 1800 "$report_dir" "$por_root"
+
+snapshot_folders() {
+  for node in cordial-boot cordial.validator1 cordial.validator2 cordial.validator3 cordial.validator4; do
+    docker exec "$node" du -B1 -d2 /var/lib/rnode >"$report_dir/$1.$node.du" || return 1
+  done
+}
+
+sudo -v &&
+  snapshot_folders before &&
+  sudo sh docker/scripts/measure-four-node-disk.sh 1800 "$report_dir" "$por_root" &&
+  snapshot_folders after
 ```
 
-The sampler writes its JSON and text reports in `"$report_dir"`. Stop the
-observer harness with Ctrl+C after sampling and preserve both directories.
+After both snapshots succeed, sum each folder's growth in bytes across the
+five containers. Each parent already includes its children. Use the
+`/var/lib/rnode` row as the denominator for the folder shares.
+
+```sh
+awk -F '\t' '
+  FILENAME ~ /\/before\./ { growth[$2] -= $1; next }
+  { growth[$2] += $1 }
+  END { for (path in growth) printf "%.0f\t%s\n", growth[path], path }
+' "$report_dir"/before.*.du "$report_dir"/after.*.du | sort -nr
+```
+
+The sampler writes its JSON and text reports alongside the `.du` files.
+Stop the observer harness with Ctrl+C after sampling and preserve both directories.
 
 ## Follow-up
 
-Open a retention/compaction issue for node volumes, starting with `rspace` and
-`reporting`, after capturing folder-level volume measurements.
+Open a retention/compaction issue for `rspace` and `reporting`. Together they
+accounted for 73.8% of the growth in the supplementary folder snapshots.
