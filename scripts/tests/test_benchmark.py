@@ -158,7 +158,11 @@ class ManualWorkflow(unittest.TestCase):
     def test_group_selection(self):
         self.assertEqual(benchmark_ci.GROUPS["consensus"], ("consensus",))
         self.assertEqual(benchmark_ci.GROUPS["por"], ("por", "por_checkpoint"))
-        self.assertEqual(benchmark_ci.GROUPS["both"], ("consensus", "por", "por_checkpoint"))
+        self.assertEqual(benchmark_ci.GROUPS["weights"], ("weight_epoch",))
+        self.assertEqual(
+            benchmark_ci.GROUPS["both"],
+            ("consensus", "por", "por_checkpoint", "weight_epoch"),
+        )
 
     def test_both_revisions_run_in_order_and_archive_separate_results(self):
         baseline, candidate = "a" * 40, "b" * 40
@@ -187,14 +191,14 @@ class ManualWorkflow(unittest.TestCase):
                 benchmark_ci.main()
             self.assertEqual([(role, suite) for role, suite, _ in invocations], [
                 (role, suite) for role in ("baseline", "candidate")
-                for suite in ("consensus", "por", "por_checkpoint")
+                for suite in ("consensus", "por", "por_checkpoint", "weight_epoch")
             ])
-            self.assertEqual(len({target for _, _, target in invocations}), 6)
+            self.assertEqual(len({target for _, _, target in invocations}), 8)
             report = (results / "comparison.md").read_text()
             self.assertIn(baseline, report)
             self.assertIn(candidate, report)
-            self.assertEqual(report.count("`example/10`"), 3)
-            self.assertEqual(report.count("+25.00%"), 3)
+            self.assertEqual(report.count("`example/10`"), 4)
+            self.assertEqual(report.count("+25.00%"), 4)
 
     def test_unmatched_ids_and_zero_baselines_have_no_delta(self):
         report = benchmark_ci.comparison(
