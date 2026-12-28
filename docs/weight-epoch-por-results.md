@@ -1,7 +1,7 @@
 # PoR weight-epoch benchmark: results summary
 
-Measured revision: `REVISION`, with f1r3node-rust at `525f8e8`.
-One laptop run (Linux on WSL2). Times are Criterion median estimates.
+Measured revision: `e4bc626cd11c78b01a6144571ba26e92cb45e4ec`, with f1r3node-rust
+at `525f8e8`. One laptop run (Linux on WSL2). Times are Criterion median estimates.
 
 ## Workload
 
@@ -17,30 +17,33 @@ See "Weight-epoch tables and charts" in [BENCHMARKS.md](BENCHMARKS.md).
 
 | scenario | republish prefix | first new finalization |
 | --- | ---: | ---: |
-| no change | 200 | 212 |
-| update | 159 | 172 |
-| update, skewed | 161 | 181 |
-| 1 excluded | 200 | 216 |
-| 2 excluded | 207 | 210 |
+| no change | 180 | 157 |
+| update | 128 | 129 |
+| update, skewed | 119 | 126 |
+| 1 excluded | 130 | 133 |
+| 2 excluded | 138 | 141 |
 
-With 4 validators both take 12-42 ms.
+With 4 validators, republishing takes 17-56 ms and new finalization 16-35 ms.
+
+The first new finalization does more work than republishing, so where it reads
+as faster (`no_change`), that is run-to-run noise.
 
 ## Other measurements (ms)
 
 | Measurement | 4 validators | 10 validators |
 | --- | ---: | ---: |
-| Epoch installation | 2.5-7.3 | 35-47 |
-| Epoch record preparation | 1.7-4.5 | 25-33 |
-| Reputation commit | 2.2-2.8 | 2.2-2.4 |
-| Penalty admission (excluded cases) | 1.1-2.0 | 1.3-2.4 |
-| Reputation update | under 0.02 | under 0.05 |
-| Repeat query, old weights, 6 further waves | 0.011-0.016 | 0.037-0.055 |
-| Repeat query, after the epoch, 6 further waves | 14-28 | 110-212 |
+| Epoch installation | 2.4-6.8 | 35-44 |
+| Epoch record preparation | 1.7-4.4 | 24-32 |
+| Reputation commit | 2.3-2.7 | 2.1-3.1 |
+| Penalty admission (excluded cases) | 1.0-2.0 | 1.2-2.3 |
+| Reputation update | under 0.01 | under 0.05 |
+| Repeat query, old weights, 6 further waves | 0.010-0.015 | 0.032-0.052 |
+| Repeat query, after the epoch, 6 further waves | 12-24 | 127-186 |
 
 ## Key findings
 
-- After an epoch is installed, a repeat query costs about as much as the first
-  one, including when the weights do not change: it replays instead of using a cache.
+- After an epoch is installed, repeat queries replay instead of using a cache,
+  including when the weights do not change.
 - At 10 validators, epoch installation and record preparation are the largest
   individual stages. The reputation update is very small.
 - Immediate activation rejects signed history with two or more validators, so
@@ -49,5 +52,6 @@ With 4 validators both take 12-42 ms.
 
 ## Limits
 
-- One run with 10 samples per case; small differences between cases may be noise.
-
+- One run with 10 samples per case. Absolute times vary noticeably between runs
+  on this laptop, so compare baselines on the same machine under the same load.
+- The 22-validator and 12-wave sizes were not run.
