@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -96,7 +97,23 @@ class BenchmarkReport(unittest.TestCase):
             report = generate_report(run_dir).read_text(encoding="utf-8")
 
             self.assertIn("block_validation/validate/16", report)
-            self.assertIn("1.25 us [1, 1.5] (95% CI)", report)
+            self.assertIn(
+                '<td class="numeric">1.25 us</td>'
+                '<td class="numeric">1 - 1.5 us (95% CI)</td>',
+                report,
+            )
+            self.assertIn("<svg class=\"latency-chart\"", report)
+            self.assertIn("class=\"chart-bar\"", report)
+            self.assertIn("class=\"chart-whisker\"", report)
+            self.assertIn("Latency (us, log scale)", report)
+            svg_start = report.index("<svg class=\"latency-chart\"")
+            svg_end = report.index("</svg>", svg_start) + len("</svg>")
+            ElementTree.fromstring(report[svg_start:svg_end])
+            self.assertIn("Targets passed</dt><dd>1 / 1", report)
+            self.assertIn("Workloads recorded</dt><dd>1", report)
+            self.assertIn("Detailed HTML", report)
+            self.assertIn("Estimates JSON", report)
+            self.assertIn("status-passed", report)
             self.assertNotIn("old_workload/case", report)
             self.assertIn("criterion/report/index.html", report)
             self.assertIn("criterion/block_validation/validate/16/report/index.html", report)
@@ -107,6 +124,42 @@ class BenchmarkReport(unittest.TestCase):
             self.assertIn("rustc 1.90.0", report)
             self.assertIn("GitHub Actions 7", report)
 
+    def test_bar_chart_uses_confidence_whiskers_and_readable_log_ticks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            write_json(run_dir / "metadata.json", metadata())
+            workloads = [
+                ("fast", 1_250, 1_080, 1_430),
+                ("medium", 5_800_000, 5_100_000, 6_700_000),
+                ("slow", 1_250_000_000, 1_100_000_000, 1_500_000_000),
+            ]
+            for name, point, lower, upper in workloads:
+                case = run_dir / "criterion" / "group" / name
+                write_json(case / "new" / "benchmark.json", {"full_id": name})
+                write_json(case / "new" / "estimates.json", {
+                    "mean": {
+                        "point_estimate": point,
+                        "confidence_interval": {
+                            "confidence_level": 0.95,
+                            "lower_bound": lower,
+                            "upper_bound": upper,
+                        },
+                    },
+                })
+
+            report = generate_report(run_dir).read_text(encoding="utf-8")
+            svg_start = report.index("<svg class=\"latency-chart\"")
+            svg_end = report.index("</svg>", svg_start) + len("</svg>")
+            svg = report[svg_start:svg_end]
+
+            self.assertEqual(svg.count('<rect class="chart-bar"'), 3)
+            self.assertEqual(svg.count('<line class="chart-whisker"'), 3)
+            self.assertEqual(svg.count('<line class="chart-whisker-cap"'), 6)
+            self.assertIn(">1,000</text>", svg)
+            self.assertIn("Latency (ms, log scale)", svg)
+            self.assertIn("Bars end at estimated latency", report)
+            ElementTree.fromstring(svg)
+
     def test_missing_and_incomplete_results_are_explicit(self):
         with tempfile.TemporaryDirectory() as directory:
             run_dir = Path(directory)
@@ -116,7 +169,10 @@ class BenchmarkReport(unittest.TestCase):
             )
             report = generate_report(run_dir).read_text(encoding="utf-8")
             self.assertIn("No Criterion measurements were recorded", report)
+            self.assertIn("No complete positive latency estimates are available to chart.", report)
+            self.assertNotIn("Bars end at estimated latency", report)
             self.assertIn("failed", report)
+            self.assertIn("status-failed", report)
             self.assertIn("href=\"cordial-miners-core-block_validation.log\"", report)
 
             case = run_dir / "criterion" / "block_validation" / "case" / "new"
@@ -124,6 +180,7 @@ class BenchmarkReport(unittest.TestCase):
             report = generate_report(run_dir).read_text(encoding="utf-8")
             self.assertIn("block_validation/case", report)
             self.assertIn("Unavailable", report)
+            self.assertIn("No complete positive latency estimates are available to chart.", report)
 
     def test_invalid_json_is_reported_with_its_path(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -142,11 +199,24 @@ class BenchmarkReport(unittest.TestCase):
             write_json(case / "benchmark.json", {
                 "full_id": '<img src=x onerror="alert(1)">',
             })
+            write_json(case / "estimates.json", {
+                "mean": {
+                    "point_estimate": 250,
+                    "confidence_interval": {
+                        "confidence_level": 0.95,
+                        "lower_bound": 200,
+                        "upper_bound": 300,
+                    },
+                },
+            })
 
             report = generate_report(run_dir).read_text(encoding="utf-8")
 
             self.assertIn("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;", report)
             self.assertNotIn('<img src=x onerror="alert(1)">', report)
+            svg_start = report.index("<svg class=\"latency-chart\"")
+            svg_end = report.index("</svg>", svg_start) + len("</svg>")
+            ElementTree.fromstring(report[svg_start:svg_end])
             self.assertNotIn('href="../outside.log"', report)
             self.assertIn("Unavailable</td>", report)
 
