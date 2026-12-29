@@ -2,49 +2,39 @@
 
 ## Reproducible pipeline
 
-Status: the executable replay gate exists. The existing KR4 ordering
-definition is opaque, so a proved refinement theorem connecting `computeTau`
-to formal `tau` is documented as a follow-up formalization task. A green run
-checks independent executable ordering comparison; it does not claim that
-`computeTau` implements opaque `tau` by a proved refinement theorem.
+Replay checks the complete formal order before comparing Rust hashes.
+[`ReplayDag.checkedTau_safe`](../../lean/LeanVerification/Replay.lean#L421)
+derives topological order and fork freedom via `tauRef`. A green run covers
+the captured executions. See [05b](05b-proof-to-test-mapping.md#ordering-and-output)
+for the shared inputs, no-leader case, separate growth assumptions and
+missing multi-wave Rust coverage.
 
-Run the complete local gate from the repository root:
+Cargo resolves path dependencies across the workspace even when testing
+only `cordial-miners-core`. Place [F1R3FLY-io/f1r3node-rust](https://github.com/F1R3FLY-io/f1r3node-rust/tree/525f8e8b5419bac7b36a354c2325ef61ed73201f)
+at `../f1r3node-rust`. CI pins that checkout to
+`525f8e8b5419bac7b36a354c2325ef61ed73201f`. Run the following from the
+repository root with elan, rustup, `nightly-2026-02-09` and just installed.
 
 ```bash
+just --summary
+cargo metadata --format-version 1 --no-deps > /dev/null
+just lean-build
+just lean-check-sorry
 just trace-conformance
+git diff --exit-code -- lean/traces
 ```
 
-The workspace also needs a sibling `../f1r3node` checkout, including for
-`cargo -p cordial-miners-core` (Cargo resolves all workspace manifests).
-CI checks out this repository into `blocklace/` and upstream
-`F1R3FLY-io/f1r3node` into `f1r3node/`, pinned to
-`3507ce3daab1946cdda2050a6dbeedd0f0898575` (`rust-v0.4.15`). It checks the
-layout with `cargo metadata --no-deps` before building. Lean action paths,
-cache paths, and shell working directories use this same layout.
+The [Justfile](../../Justfile) runs three stages for `just trace-conformance`.
 
-The gate executes these stages sequentially:
+1. `just trace-conformance-rust` builds and tests the default core, tests
+   with `--features trace` and runs `generate_all_fixtures`. Cargo uses
+   `nightly-2026-02-09` and two build jobs. Generation runs on one test
+   thread because the scenarios share `CORDIAL_TRACE_FILE`.
+2. `just trace-conformance-lean` builds `replay_runner` and `conformance_tests`,
+   runs both and calls `just lean-check-sorry`.
+3. `just quorum-threshold-mutation` runs the weakened-threshold experiment.
 
-```bash
-cargo build -j 2 -p cordial-miners-core
-cargo test -j 2 -p cordial-miners-core
-cargo test -j 2 -p cordial-miners-core --features trace
-cargo test -j 2 -p cordial-miners-core --features trace \
-  --test generate_trace_fixtures generate_all_fixtures -- \
-  --exact --nocapture --test-threads=1
-
-cd lean
-lake build replay_runner conformance_tests
-lake exe replay_runner
-lake exe conformance_tests
-cd ..
-bash scripts/quorum_threshold_mutation_test.sh
-```
-
-Cargo is limited to two jobs and the three fixture scenarios share one test
-thread because they switch `CORDIAL_TRACE_FILE`. Lake 5 has no `build -j`
-flag; the package limits each Lean invocation using
-`moreLeanArgs = ["-j", "2"]` in `lean/lakefile.toml`. Check available memory
-before running the Rust and Lean builds together with other workloads.
+The fixture diff and `just slashing-conformance` are separate checks in CI.
 
 ## Trace generation and determinism
 
@@ -94,21 +84,24 @@ was finalized.
 
 ## Negative and mutation gates
 
-`lake exe conformance_tests` checks all 15 parser variants and rejects:
+`lake exe conformance_tests` covers all 15 event variants. It rejects
+the following inputs.
 
-- malformed JSON, unknown events, omitted required nullable fields, wrong
-  types, and unknown fields;
-- invalid predecessor closure;
-- an incorrect finality decision;
-- insufficient weighted quorum;
-- an invalid certificate id/evidence;
-- duplicate certificate approvers or evidence blocks;
-- a false equivocation report;
-- an incorrect tau order;
-- an incorrect output-prefix hash; and
-- a wrong weight-table hash.
+- Malformed JSON, unknown events, omitted required nullable fields, wrong
+  types and unknown fields
+- Invalid predecessor closure or false equivocation reports
+- Incorrect finality decisions, insufficient weighted quorum, invalid
+  certificate IDs or evidence, duplicate approvers or evidence blocks
+- A τ event without a finalized leader, the wrong leader or an incorrect
+  order (including duplicate hashes and child-before-parent order)
+- An incorrect output-prefix hash or weight-table hash
 
-The true mutation gate is separate. The private rustc configuration
+The [Lean regression tests](../../lean/conformance_tests.lean) also replay a
+synthetic two-epoch chain and check both output prefixes. They inject
+duplicate and child-first formal IDs directly into `checkTauResult`, test
+empty `tauRef` output and check that the guard preserves a plan error.
+
+The Rust mutation gate is separate. The private rustc configuration
 `cordial_trace_threshold_mutation` compiles the Rust quorum predicate as
 `2 * support > total`, executes the real approval/certificate/finality path
 with four of seven equally weighted validators, and writes the trace to an
@@ -130,27 +123,21 @@ accepts it, or if rejection occurs for an unrelated reason.
 
 ## CI behavior
 
-`.github/workflows/lean.yml` runs on relevant pushes and pull requests. It:
+The [Lean workflow](../../.github/workflows/lean.yml) applies path filters
+to pushes on `lean-q1` and `lean-q1-kr5-trace-replay` and to PRs opened,
+synchronized or reopened against `lean-q1`, `dev` or `master`. Matching
+paths include `lean/**`, `docs/lean/*.md`, the core and PoR crates, selected
+manifests and toolchain files, `Justfile`, the listed scripts and the workflow
+itself. These filters determine CI runs independently of the
+[contribution workflow](../../lean/README.md#contributing).
 
-0. checks the pinned sibling dependency layout with `cargo metadata`;
-   the 05b mapping rows are *not* machine-checked — their line anchors are
-   maintained by hand and reviewed when declarations move (see the
-   2026-09-20 triage entry);
-
-1. builds and tests the default, non-tracing core;
-2. tests the trace-enabled core, including runtime instrumentation coverage;
-3. regenerates and byte-compares canonical fixtures;
-4. builds the Lean library and both executables;
-5. runs all positive replays;
-6. runs parser/semantic negative tests;
-7. runs the actual weakened-Rust-threshold gate; and
-8. fails if the Lean build reports `declaration uses 'sorry'`.
-
-This makes conformance fail for an unmirrored schema change, nondeterministic
-trace, invalid positive execution, accepted negative, accepted Rust mutation,
-or a new proof hole. Default builds do not execute tracing work: without
-feature `trace`, `trace::emit` is an inline no-op and event construction sites
-are `cfg`-gated.
+CI checks the sibling layout with `cargo metadata`, uses nightly Rust for
+the default and trace builds/tests, regenerates fixtures and checks their
+Git diff. It builds the Lean library and both replay executables, runs
+positive and negative checks, installs `nightly-2026-02-09` for slashing
+conformance, runs `scripts/slashing_conformance.sh` and the threshold
+mutation script, then fails on `declaration uses 'sorry'` in the build log.
+Review the source anchors in 05b manually when declarations move.
 
 ## First-mismatch triage
 
@@ -165,6 +152,7 @@ one-based event and canonical event kind. Replay stops at that first mismatch.
 | approval/equivocation rejection | Rust KR2 behavior versus `CMRef` and formal `Equivocation`/`Approves` |
 | certificate mismatch | evidence membership/deduplication, `WCert`, stake table, or certificate id |
 | finality mismatch | approval → ratification → super-ratification evidence and leader/wave configuration |
+| `tau output failed duplicate/predecessor validation` | inspect the flattened formal order for a repeated ID or an emitted parent following its child |
 | tau mismatch | latest finalized leader, prior-leader recursion, approval filter, or hash tie-break |
 | output mismatch | tau result, output index, or FNV prefix encoding |
 
@@ -198,6 +186,26 @@ or deriving the expected answer from the trace's result field.
 | 2026-09-07 | The trace intentionally omits payload bytes and signatures. | documented boundary | Lean models payload with an injective opaque tag and verifies all DAG/consensus semantics. Rust remains responsible for cryptographic digest/signature validation; documentation does not claim otherwise. |
 | 2026-09-20 | Super-ratification sorted its witness blocks only under `#[cfg(feature = "trace")]`. Default builds walked a randomized `HashSet` order while trace builds walked a sorted one, so the two configurations evaluated ratification in different orders. | trace determinism bug | Issue #189 moved the sort out of the `cfg` block; both configurations now sort. No semantic change — the resulting creator set is order-independent — but the traced and untraced paths no longer differ. |
 | 2026-09-20 | 05b line anchors had rotted: several pointed above their own declaration (`cordiality::all_equivocations` resolved to a bare `///` line) independently of any recent edit, and CI was documented as checking them when it does not. | documentation bug | Issue #189 re-resolved every anchor into the files it touched by symbol name rather than line number, and corrected the CI claim above. A mapping-link checker remains unbuilt; until it exists these anchors decay silently on any edit above a linked declaration. |
+
+The September entries above record the findings as originally reported.
+
+- [PR #238](https://github.com/iCog-Labs-Dev/cordial-f1r3node/pull/238)
+  introduced trace replay and its CI, parser, capture and mutation checks.
+  [PR #249](https://github.com/iCog-Labs-Dev/cordial-f1r3node/pull/249)
+  addressed the September 20 sorting and mapping findings. The current
+  [workflow](../../.github/workflows/lean.yml) specifies the sibling checkout.
+- [PR #247](https://github.com/iCog-Labs-Dev/cordial-f1r3node/pull/247)
+  replaced the opaque ordering specification with executable `tauRef`.
+  [PR #269](https://github.com/iCog-Labs-Dev/cordial-f1r3node/pull/269)
+  proved prefix preservation under valid growth and
+  [PR #308](https://github.com/iCog-Labs-Dev/cordial-f1r3node/pull/308)
+  established the fork-exclusion results.
+- On 2026-12-27, the [correspondence theorems](../../lean/LeanVerification/TauCorrespondence.lean)
+  and [checked replay](../../lean/LeanVerification/Replay.lean#L414)
+  resolved the remaining September 7 API gap for formal IDs. The
+  [mapping](05b-proof-to-test-mapping.md) now links to the current declarations.
+  The [Rust identity boundary](05a-trace-schema-and-instrumentation.md#adapter-and-formal-trust-boundaries)
+  still applies.
 
 The GitHub workflow contains the mutation gate, but no throwaway remote PR is
 created by this repository command. A hosted branch-protection demonstration

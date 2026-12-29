@@ -18,6 +18,7 @@ import LeanVerification.Finality
 import LeanVerification.Ordering
 import LeanVerification.CMRef
 import LeanVerification.OrderingProofs
+import LeanVerification.TauCorrespondence
 import LeanVerification.OrderingEquivocation
 import LeanVerification.OrderingEquivocationExamples
 import LeanVerification.OrderingEquivocationWavelength3Examples
