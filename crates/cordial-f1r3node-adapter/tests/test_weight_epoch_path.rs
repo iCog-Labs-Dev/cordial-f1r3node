@@ -175,6 +175,12 @@ fn history_is_retained_and_ordering_matches_the_core_reference() {
             restarted.ingress_mut().ingest_trusted_block(block).unwrap();
         }
         let recovered = restarted.publish_finalized_output().unwrap();
+        let weights = restarted.ingress().bonds();
+        assert_eq!(weights, &record.new_weights(), "{label}");
+        assert_eq!(weights.len(), leaders.len(), "{label}");
+        for &seed in &f.offenders {
+            assert_eq!(weights.get(&f.node(seed)), Some(&0), "{label}");
+        }
         assert_eq!(recovered.blocks, cold.blocks, "{label}");
         assert_eq!(recovered.anchor, cold.anchor, "{label}");
     }

@@ -167,7 +167,10 @@ private def resolveHashes (dag : ReplayDag) (hashes : List String) : Except Stri
     | some id => pure id
     | none => throw s!"unknown block hash '{hash}'"
 
-private def insertBlock (config : ReplayConfig) (dag : ReplayDag)
+/-- Shared checked insertion. Each replay format supplies its own validated
+creator mapping and wavelength. -/
+def ReplayDag.insertBlock (dag : ReplayDag) (nodeIndex : String → Option NodeId)
+    (wavelength : Nat)
     (event : InsertBlockEvent) : Except String ReplayDag := do
   if dag.findHash? event.blockHash |>.isSome then
     throw s!"duplicate insert for block {event.blockHash}"
@@ -175,7 +178,7 @@ private def insertBlock (config : ReplayConfig) (dag : ReplayDag)
     throw s!"insert declares unresolved parents {event.missingParentHashes}"
   if event.parentHashes.eraseDups.length != event.parentHashes.length then
     throw s!"block {event.blockHash} repeats a predecessor"
-  let creator ← match config.nodeIndex? event.creator with
+  let creator ← match nodeIndex event.creator with
     | some creator => pure creator
     | none => throw s!"creator '{event.creator}' is absent from the weight table"
   let parents ← resolveHashes dag event.parentHashes
@@ -201,7 +204,7 @@ private def insertBlock (config : ReplayConfig) (dag : ReplayDag)
         throw s!"round mismatch for {event.blockHash}: Rust={reportedRound}, Lean={actualRound}"
       match event.wave with
       | some wave =>
-          let actualWave := waveOfRound actualRound config.wavelength
+          let actualWave := waveOfRound actualRound wavelength
           if actualWave != wave then
             throw s!"wave mismatch for {event.blockHash}: Rust={wave}, Lean={actualWave}"
       | none => pure ()
@@ -443,7 +446,7 @@ private def checkEvent (state : ReplayState) (event : TraceEvent) : Except Strin
       pure state
   | .insertBlock event =>
       checkOptionalWeightHash state event.weightTableHash
-      let dag ← insertBlock state.config state.dag event
+      let dag ← state.dag.insertBlock state.config.nodeIndex? state.config.wavelength event
       let buffered ← match state.buffered.find? (fun item => item.1 == event.blockHash) with
         | none => pure state.buffered
         | some (_, []) => pure (state.buffered.filter fun item => item.1 != event.blockHash)

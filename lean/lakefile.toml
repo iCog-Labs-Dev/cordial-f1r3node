@@ -21,3 +21,7 @@ root = "conformance_tests"
 [[lean_exe]]
 name = "slashing_replay"
 root = "slashing_replay"
+
+[[lean_exe]]
+name = "weight_epoch_replay"
+root = "weight_epoch_replay"
