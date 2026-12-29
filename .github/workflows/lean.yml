@@ -17,6 +17,8 @@ on:
       - "scripts/quorum_threshold_mutation_test.sh"
       - "scripts/trace_replay_benchmark.sh"
       - "scripts/slashing_conformance.sh"
+      - "scripts/weight_epoch_conformance.sh"
+      - "scripts/tests/check_weight_epoch_replay.py"
       - "scripts/tests/test_slashing_replay.py"
       - ".github/workflows/lean.yml"
   pull_request:
@@ -35,6 +37,8 @@ on:
       - "scripts/quorum_threshold_mutation_test.sh"
       - "scripts/trace_replay_benchmark.sh"
       - "scripts/slashing_conformance.sh"
+      - "scripts/weight_epoch_conformance.sh"
+      - "scripts/tests/check_weight_epoch_replay.py"
       - "scripts/tests/test_slashing_replay.py"
       - ".github/workflows/lean.yml"
     types: [opened, synchronize, reopened]
@@ -113,6 +117,9 @@ jobs:
       - name: Reject parser and semantic negative traces
         working-directory: blocklace/lean
         run: lake exe conformance_tests
+
+      - name: Compare Rust and Lean weight epochs
+        run: bash scripts/weight_epoch_conformance.sh
 
       - name: Install pinned slashing conformance toolchain
         run: rustup toolchain install nightly-2026-02-09 --profile minimal
