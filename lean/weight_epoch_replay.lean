@@ -52,7 +52,7 @@ private def load (c : Case) : Except String (View × Boundary) := do
     dag ← dag.insertBlock (fun s => s.toNat?.filter old.nodes.contains) c.wavelength
       ⟨"", none, some block.round, block.hash, block.parents, [], toString block.creator, none⟩
   let key := fun id => (dag.findFormal? id).map ReplayedBlock.rustHash |>.getD ""
-  let view : View := ⟨dag.blocklace, dag.valid, dag.blocks.map ReplayedBlock.formalId,
+  let view : View := ⟨dag.blocklace, dag.valid, dag.domain,
     key, c.wavelength, fun wave => c.leaders[wave]?⟩
   pure (view, ⟨old, next, c.effective, ← resolve dag c.leader,
     ← c.sealedOrder.mapM (resolve dag)⟩)
@@ -97,8 +97,6 @@ private def check (c : Case) (expected : Option (Case × Boundary)) : Except Str
     | .ok output => do
       let waves := c.events.map Observation.wave
       if v.wave b.leader ∉ waves || v.wave output.anchor ∉ waves then throw "missing anchor decision"
-      if c.name == "after" && !([1, 2, 3].all waves.contains) then throw "incomplete activation trace"
-      if c.name == "pending" && b.effective ∉ waves then throw "missing zero-weight decision"
       if c.name == "activation" then
         if (v.finalAt b.next 1).isSome || (v.finalAt b.old 2).isSome then
           throw "wrong snapshot should reverse both decisions"
@@ -121,14 +119,35 @@ private def check (c : Case) (expected : Option (Case × Boundary)) : Except Str
       throw "durable recovery requires an adjacent wave"
   pure b
 
+/-- Expected ComputeFinality calls in execution order. Validate the seal and
+its history first, then scan eligible waves newest first. Early boundary
+errors precede all calls. List equality also checks the exact event count. -/
+private def expectedTraces : List (String × List Nat) :=
+  [("before",      [1, 0]),
+   ("activation",  [1, 0, 2]),
+   ("after",       [1, 0, 3, 2]),
+   ("restart",     [1, 0, 3, 2]),
+   ("unchanged",   [1, 0, 2]),
+   ("pending",     [1, 0, 2]),
+   ("delayed",     [1, 0]),
+   ("three-round", [0, 1]),
+   ("reordered",   [1, 0]),
+   ("past",        []),
+   ("membership",  []),
+   ("not-final",   [1]),
+   ("fork",        [0, 1])]
+
 def suite (input : String) : Except String (List String) := do
   let cases ← fromJson? (α := List Case) (← Json.parse input)
   let names := cases.map Case.name
-  if names != ["before", "activation", "after", "restart", "unchanged", "pending", "delayed",
-      "three-round", "reordered", "past", "membership", "not-final", "fork"] then
+  if names != expectedTraces.map Prod.fst then
     throw "unexpected or incomplete epoch suite"
   let mut saved := none
-  for c in cases do
+  for c in cases, (_, expected) in expectedTraces do
+    let waves := c.events.map Observation.wave
+    if waves != expected then
+      throw (s!"{c.name}: finality trace mismatch, expected waves {expected} (count {expected.length}), " ++
+        s!"got {waves} (count {waves.length})")
     match check c saved with
     | .error message => throw s!"{c.name}: {message}"
     | .ok b => if c.name == "after" then saved := some (c, b)

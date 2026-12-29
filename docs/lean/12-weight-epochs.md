@@ -66,11 +66,18 @@ Run `just weight-epoch-conformance` from the repository root. The
 [Rust test](../../crates/cordial-por/tests/weight_epoch_replay.rs) creates
 small synthetic DAGs with a mock verifier, exports real authorized weights
 and captures production `ComputeFinality` events during each core boundary
-call. The [Lean runner](../../lean/weight_epoch_replay.lean) rebuilds a
-valid DAG, checks depths, recomputes the selected table fingerprint, candidate
-and decision for each event, and compares the returned anchor and every
-ordered block or the exact rejection variant. Fixture node IDs are one byte
-and block digests are distinct. Fingerprints are trace observations only.
+call. The [Lean runner](../../lean/weight_epoch_replay.lean) checks the exact
+number and order of finality events against a fixed wave list for each case.
+For example, `after` and `restart` require four calls in order `[1, 0, 3, 2]`.
+The first two check the seal and its history. The next two check the new
+head and its earlier eligible leader. The `past` and `membership` cases
+must reject the boundary before making any finality calls.
+
+Lean rebuilds a valid DAG, checks depths, recomputes the selected table
+fingerprint, candidate and decision for each event, and compares the returned
+anchor and every ordered block or the exact rejection variant. Fixture node
+IDs are one byte and block digests are distinct. Fingerprints are trace
+observations only.
 The single-snapshot parser retains its positive-weight requirement.
 
 The main fixture changes weights from `[9, 1, 2]` to `[1, 9, 0]` at wave 2.
@@ -88,12 +95,13 @@ seal and a fork. These finite comparisons complement the proofs. The
 adapter's separate `test_por_weight_epoch_record` suite exercises the real
 record store, reopen, conflicts and corruption.
 
-The comparison also [mutates the captured observations](../../scripts/tests/check_weight_epoch_replay.py)
-to check that a wrong table, candidate, decision, order, anchor, missing
-activation event, changed restart output or incorrect error fails replay.
+The [mutation tests](../../scripts/tests/check_weight_epoch_replay.py)
+drop each event individually and add one extra event to every case.
+They also reorder or replace events without changing the count and check
+for a wrong table, candidate, decision, order, anchor, restart output or error.
 A passing run reports the following results.
 
 ```text
 13 Rust/Lean epoch cases conform
-8 altered epoch observations rejected
+50 altered epoch observations rejected
 ```
