@@ -13,9 +13,10 @@ abbrev NodeId  := Nat
 abbrev BlockId := Nat
 ```
 
-Both are opaque `Nat` surrogates. In Rust, `BlockIdentity` carries a creator `NodeId` plus a
-cryptographic content hash; `NodeId` is the creator identity. Signatures and hash internals
-are hidden behind `hashContent` and `hashInj`.
+Both are `Nat` values. `BlockId` is produced by the executable injective
+`hashContent` encoding; it is not the fixed-width Rust digest. In Rust,
+`BlockIdentity` carries a creator `NodeId` plus a cryptographic content hash.
+The trace adapter keeps a separate one-to-one association with that digest.
 
 ---
 
@@ -54,14 +55,14 @@ definitionally the signed hash of its creator identity and content. You cannot f
 
 ### `hashContent` and `hashInj`
 
-```lean
-opaque hashContent : NodeId → BlockContent → BlockId
-
-axiom hashInj {n1 n2 : NodeId} {c1 c2 : BlockContent}
-    (h : hashContent n1 c1 = hashContent n2 c2) : n1 = n2 ∧ c1 = c2
-```
-
-`hashContent` is `opaque`; Lean treats it as an abstract function mapping a creator `NodeId` and `BlockContent` to a `BlockId` (matching paper §2.2: $i = \text{signedhash}((v, P), k_p)$). `hashInj` is the **only non-standard axiom** in the formalization, asserting collision-resistance across creator-content pairs. Including `NodeId` ensures two distinct nodes creating identical content yield distinct `BlockId` values (matching Rust `BlockIdentity`).
+`hashContent` is an executable, injective encoding of creator and content
+(matching paper §2.2: $i = \text{signedhash}((v, P), k_p)$). It encodes
+least-significant-bit-first naturals with self-delimiting length prefixes,
+then terminated payload and sorted-predecessor sequences. A terminal bit makes
+the bit string injectively representable as a `Nat`. Including the creator
+ensures identical content from distinct nodes receives distinct IDs.
+`hashInj` is proved for this formal encoding; it is not an axiom about
+cryptographic hashes.
 
 ---
 
@@ -140,20 +141,12 @@ def PrecedesOrEquals (B : Blocklace) (a b : BlockId) : Prop :=
 
 ---
 
-## 2. Trusted Boundaries (Axioms)
+## 2. Trusted Boundaries
 
-The formalization relies on **a single trusted boundary axiom**:
-
-### Cryptographic Hash Injectivity (`hashInj`)
-
-```lean
-opaque hashContent : NodeId → BlockContent → BlockId
-
-axiom hashInj {n1 n2 : NodeId} {c1 c2 : BlockContent}
-    (h : hashContent n1 c1 = hashContent n2 c2) : n1 = n2 ∧ c1 = c2
-```
-
-This represents the collision-resistance of the cryptographic hash function used in production. It ensures that distinct creator-content pairs produce distinct block identifiers.
+There is no Lean axiom for block-ID injectivity: `hashInj` is proved for the
+executable formal encoding. Production cryptographic digest and signature
+validation remain Rust-side trusted boundaries; the Lean trace adapter checks
+consensus semantics and maintains the separate formal-ID-to-Rust-digest map.
 
 > [!NOTE]
 > **Zero Axioms for DAG Structure**:
@@ -320,7 +313,7 @@ Every strict predecessor is observed (at least one edge ⊆ zero-or-more edges).
 | `insertPreservesClosed` | correctness of `insert` gate | `blocklace.rs` | 148–170 |
 | `insertRequiresPredecessors` | error path of `insert` | `blocklace.rs` | 160–164 |
 | `hashContent` | content hash in `BlockIdentity` | `types/content_id.rs` | — |
-| `hashInj` | collision-resistance (trusted) | *(axiom)* | — |
+| `hashInj` | injectivity of executable `hashContent` encoding | `Block.lean` | constructive theorem |
 | `DirectPred B b p` | `Blocklace::predecessors` | `blocklace.rs` | 198–203 |
 | `Observes B a b` | `Blocklace::precedes_or_equals` | `blocklace.rs` | 284–286 |
 | `observeSet B hV a` | `Blocklace::observe` | `blocklace.rs` | 230–257 |

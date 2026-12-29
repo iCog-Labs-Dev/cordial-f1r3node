@@ -16,6 +16,31 @@ private def mustReplace (events : List TraceEvent)
     (replacement : TraceEvent → Option TraceEvent) : List TraceEvent :=
   (replaceFirst events replacement).getD events
 
+private def replaceSecondTau (events : List TraceEvent)
+    (replacement : RunTauOrderEvent → RunTauOrderEvent) : List TraceEvent :=
+  let rec go : List TraceEvent → Nat → List TraceEvent
+    | [], _ => []
+    | .runTauOrder tau :: rest, seen =>
+        if seen == 1 then .runTauOrder (replacement tau) :: go rest 2
+        else .runTauOrder tau :: go rest (seen + 1)
+    | event :: rest, seen => event :: go rest seen
+  go events 0
+
+private def removeWhere (events : List TraceEvent) (predicate : TraceEvent → Bool) : List TraceEvent :=
+  events.filter fun event => !predicate event
+
+private def copyRunOneOutputs (events : List TraceEvent) : List TraceEvent :=
+  events.map fun event =>
+    match event with
+    | .emitOutput output =>
+        let runOne := events.findSome? fun
+          | .emitOutput first => if first.wave == 1 && first.outputIndex == output.outputIndex then some first else none
+          | _ => none
+        match runOne with
+        | some first => .emitOutput { first with wave := output.wave }
+        | none => event
+    | other => other
+
 private def containsText (value fragment : String) : Bool :=
   (value.splitOn fragment).length > 1
 
@@ -37,10 +62,115 @@ private def expectFailure (name expected : String) (config : ReplayConfig)
         IO.println s!"[negative/{name}] FAIL: unexpected diagnostic: {reason}"
         pure false
 
+private def expectCheckedFailure (name expected label : String) (config : ReplayConfig)
+    (events : List TraceEvent) : IO Bool := do
+  match replayChecked label config events with
+  | .ok _ =>
+      IO.println s!"[negative/{name}] FAIL: mutated trace was accepted"
+      pure false
+  | .error reason =>
+      if containsText reason expected then
+        IO.println s!"[negative/{name}] rejected ✓"
+        pure true
+      else
+        IO.println s!"[negative/{name}] FAIL: unexpected diagnostic: {reason}"
+        pure false
+
+private def changedEvents (name : String) (original mutated : List TraceEvent) : IO Bool := do
+  if original == mutated then
+    IO.println s!"[negative/{name}] FAIL: mutation made no change"
+    pure false
+  else
+    pure true
+
 private def loadScenario (base label : String) : IO (Except String (ReplayConfig × List TraceEvent)) := do
   let config ← readReplayConfig s!"{base}/{label}.weights.json"
   let events ← readTraceFile s!"{base}/{label}.json"
   pure <| Prod.mk <$> config <*> events
+
+private def delayedNegativeTests (base : String) : IO Bool := do
+  let loaded ← loadScenario base "delayed_equivocation"
+  match loaded with
+  | .error reason =>
+      IO.println s!"[negative/delayed-setup] FAIL: {reason}"
+      pure false
+  | .ok (config, events) =>
+    match replayChecked "delayed_equivocation" config events with
+    | .error reason =>
+        IO.println s!"[negative/delayed-baseline] FAIL: {reason}"
+        pure false
+    | .ok _ =>
+      IO.println "[negative/delayed-baseline] accepted ✓"
+      let tauRuns := events.filterMap fun
+        | .runTauOrder tau => some tau
+        | _ => none
+      let some firstTau := tauRuns[0]? | return false
+      let secondLeader := (tauRuns[1]?).map (·.latestLeaderHash) |>.getD ""
+      let waveZeroLeader := config.leader 0
+      let waveZeroLeaderHash := events.findSome? fun
+        | .insertBlock block =>
+            if block.round == some 0 && (config.nodeIndex? block.creator) == waveZeroLeader
+            then some block.blockHash else none
+        | _ => none
+      let some waveZeroLeaderHash := waveZeroLeaderHash | return false
+      let staleFirstRun := mustReplace events fun
+        | .runTauOrder tau => some <| .runTauOrder { tau with latestLeaderHash := waveZeroLeaderHash }
+        | _ => none
+      let branchB := (events.findSome? fun
+        | .detectEquivocation fork => fork.conflictingBlockHashes[1]?
+        | _ => none).getD ""
+      let bothBranches := replaceSecondTau events (fun tau =>
+        { tau with orderedBlockHashes := tau.orderedBlockHashes ++ [branchB], outputLen := tau.outputLen + 1 })
+      let rewrittenBlock := replaceSecondTau events (fun tau =>
+        let hashes := match tau.orderedBlockHashes with
+          | first :: second :: rest => second :: first :: rest
+          | other => other
+        { tau with orderedBlockHashes := hashes })
+      let truncated := match events.reverse.find? fun
+          | .emitOutput _ => true
+          | _ => false with
+        | some output => events.filter fun event => event != output
+        | none => events
+      let missingFork := removeWhere events fun
+        | .detectEquivocation _ => true
+        | _ => false
+      let missingFinality := removeWhere events fun
+        | .computeFinality _ => true
+        | _ => false
+      let missingOrdering := removeWhere events fun
+        | .runTauOrder _ => true
+        | _ => false
+      let missingOutput := removeWhere events fun
+        | .emitOutput _ => true
+        | _ => false
+      let missingSecondLeaderFinality := removeWhere events fun
+        | .computeFinality finality => finality.decision == "finalized" && finality.blockHash == secondLeader
+        | _ => false
+      let copiedRunOne := copyRunOneOutputs <| replaceSecondTau events fun _ => firstTau
+      let mutations := [
+        ("both-branches", bothBranches), ("rewritten-block", rewrittenBlock),
+        ("truncated-run", truncated), ("missing-fork", missingFork),
+        ("missing-finality", missingFinality), ("missing-ordering", missingOrdering),
+        ("missing-output", missingOutput),
+        ("missing-second-leader-finality", missingSecondLeaderFinality),
+        ("copied-run-one", copiedRunOne), ("stale-first-run", staleFirstRun)]
+      let mut changedOk := true
+      for (name, mutated) in mutations do
+        changedOk := (← changedEvents name events mutated) && changedOk
+      if !changedOk then return false
+      let results ← [
+        expectCheckedFailure "both-branches" "fork violation" "delayed_equivocation" config bothBranches,
+        expectCheckedFailure "rewritten-block" "prefix violation" "delayed_equivocation" config rewrittenBlock,
+        expectCheckedFailure "truncated-run" "end of trace after emitting" "delayed_equivocation" config truncated,
+        expectCheckedFailure "missing-fork" "missing required" "delayed_equivocation" config missingFork,
+        expectCheckedFailure "missing-finality" "missing required" "delayed_equivocation" config missingFinality,
+        expectCheckedFailure "missing-ordering" "missing required" "delayed_equivocation" config missingOrdering,
+        expectCheckedFailure "missing-output" "missing required" "delayed_equivocation" config missingOutput,
+        expectCheckedFailure "missing-second-leader-finality" "missing required" "delayed_equivocation" config missingSecondLeaderFinality,
+        expectCheckedFailure "copied-run-one" "stale leader" "delayed_equivocation" config copiedRunOne,
+        expectCheckedFailure "stale-first-run" "stale leader" "delayed_equivocation" config staleFirstRun
+      ].mapM id
+      pure (results.all id)
 
 private def parserTests (base : String) : IO Bool := do
   let schema ← readTraceFile s!"{base}/schema_all_events.json"
@@ -215,7 +345,8 @@ def main : IO Unit := do
   let negativeOk ← negativeTests base
   let guardOk ← tauGuardTests
   let tauOk ← tauReplayTests
-  if parserOk && negativeOk && guardOk && tauOk then
+  let delayedOk ← delayedNegativeTests base
+  if parserOk && negativeOk && guardOk && tauOk && delayedOk then
     IO.println "\n✓ Parser and replay conformance tests passed"
   else
     IO.println "\n✗ Parser or replay conformance test failed"

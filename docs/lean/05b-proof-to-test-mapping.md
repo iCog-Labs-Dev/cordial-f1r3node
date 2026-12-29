@@ -164,11 +164,13 @@ Rust [`ordering::weighted_tau`](../../crates/cordial-miners-core/src/consensus/o
 returns an empty vector without a leader. With a leader it calls
 [`ordering::weighted_tau_at_leader`](../../crates/cordial-miners-core/src/consensus/ordering.rs#L727),
 which emits `run_tau_order` and the `emit_output` events under `trace`.
-Only [normal](../../lean/traces/normal.json) exercises this path in the
-canonical fixtures, with one leader and one output item.
-[Equivocation](../../lean/traces/equivocation.json) checks fork detection
-and finality, and [low stake](../../lean/traces/low_stake.json) checks
-negative finality. Neither exercises ordering or output.
+The [normal](../../lean/traces/normal.json) fixture exercises one leader and
+one output item. [Equivocation](../../lean/traces/equivocation.json) retains
+fork detection and finality coverage; [low stake](../../lean/traces/low_stake.json)
+checks negative finality. The [delayed fork](../../lean/traces/delayed_equivocation.json)
+fixture records two growing τ runs, while [visible fork](../../lean/traces/visible_equivocation.json)
+records both branches before τ and checks their exclusion from ten ordered
+blocks.
 
 ### Correspondence and replay checks
 
@@ -191,10 +193,10 @@ faithful trace capture and the [identity mapping](05a-trace-schema-and-instrumen
 
 | Lean theorem | Related Rust test | Canonical replay coverage |
 |---|---|---|
-| [`tauRef_prefix_of_validBlocklaceGrowth`](../../lean/LeanVerification/OrderingProofs.lean#L994) extends an earlier successful output by a suffix under valid growth. | [`prop_tau::tau_output_is_prefix_stable_as_dag_grows`](../../crates/cordial-miners-core/tests/prop_tau.rs#L301) checks unweighted honest prefixes. | Missing a pair of growing τ snapshots. A single output-prefix hash cannot establish the growth hypotheses. |
+| [`tauRef_prefix_of_validBlocklaceGrowth`](../../lean/LeanVerification/OrderingProofs.lean#L994) extends an earlier successful output by a suffix under valid growth. | [`prop_tau::tau_output_is_prefix_stable_as_dag_grows`](../../crates/cordial-miners-core/tests/prop_tau.rs#L301) checks unweighted honest prefixes. | `delayed_equivocation` records waves 1 and 2 and checks that run 2 strictly extends run 1. The trace demonstrates this execution; it does not establish the theorem's growth hypotheses. |
 | [`tauRef_approval_provenance`](../../lean/LeanVerification/OrderingEquivocation.lean#L273) supplies a plan in which each emitted block is approved by its epoch leader. | [`test_ordering::approved_blocks_for_leader_includes_blocks_approved_by_leader`](../../crates/cordial-miners-core/tests/test_ordering.rs#L82) | Normal exercises one approved item. No direct trace of approval provenance across epochs. |
-| [`tauRef_forkFree`](../../lean/LeanVerification/OrderingEquivocation.lean#L320) rules out including both sides of a structural fork anywhere in the order. | [`test_equivocation_cache_invalidation::equivocating_branch_excluded_from_finalized_output`](../../crates/cordial-miners-core/tests/test_equivocation_cache_invalidation.rs#L343) covers rejection at validation, a narrower case. | No canonical Rust trace orders a DAG containing a fork. Normal has no fork. |
-| [`tauRef_excludes_acknowledged_equivocation`](../../lean/LeanVerification/OrderingEquivocation.lean#L365) excludes each side of a given equivocation if every leader emitting a nonempty epoch acknowledges both sides. | [`prop_equivocation::finalized_order_excludes_equivocations_the_leader_acknowledged`](../../crates/cordial-miners-core/tests/prop_equivocation.rs#L439) and [`test_ordering::approved_blocks_for_leader_excludes_blocks_not_approved_due_to_equivocation`](../../crates/cordial-miners-core/tests/test_ordering.rs#L104) cover related leader behavior. | No multi-wave Rust fixture tests acknowledgement and output together. |
+| [`tauRef_forkFree`](../../lean/LeanVerification/OrderingEquivocation.lean#L320) rules out including both sides of a structural fork anywhere in the order. | [`test_equivocation_cache_invalidation::equivocating_branch_excluded_from_finalized_output`](../../crates/cordial-miners-core/tests/test_equivocation_cache_invalidation.rs#L343) covers rejection at validation, a narrower case. | `visible_equivocation` orders a DAG with both fork branches present, excludes both, and emits ten other blocks. |
+| [`tauRef_excludes_acknowledged_equivocation`](../../lean/LeanVerification/OrderingEquivocation.lean#L365) excludes each side of a given equivocation if every leader emitting a nonempty epoch acknowledges both sides. | [`prop_equivocation::finalized_order_excludes_equivocations_the_leader_acknowledged`](../../crates/cordial-miners-core/tests/prop_equivocation.rs#L439) and [`test_ordering::approved_blocks_for_leader_excludes_blocks_not_approved_due_to_equivocation`](../../crates/cordial-miners-core/tests/test_ordering.rs#L104) cover related leader behavior. | The delayed fixture records one branch in run 1 and excludes its later-arriving sibling in run 2; the visible fixture records both before ordering and excludes both. These traces cover executions, not the theorem's universal acknowledgment premise. |
 
 **Growth.** [`ValidBlocklaceGrowthEvidence`](../../lean/LeanVerification/OrderingProofs.lean#L831) keeps weights,
 validators, wavelength, schedule and key fixed. It requires append-only
