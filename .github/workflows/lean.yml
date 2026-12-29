@@ -66,8 +66,8 @@ jobs:
           ref: 525f8e8b5419bac7b36a354c2325ef61ed73201f
           path: f1r3node-rust
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@nightly
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
 
       - name: Check workspace layout
         run: |
@@ -120,9 +120,6 @@ jobs:
 
       - name: Compare Rust and Lean weight epochs
         run: bash scripts/weight_epoch_conformance.sh
-
-      - name: Install pinned slashing conformance toolchain
-        run: rustup toolchain install nightly-2026-02-09 --profile minimal
 
       - name: Replay production PoR slashing fixtures
         run: bash scripts/slashing_conformance.sh
