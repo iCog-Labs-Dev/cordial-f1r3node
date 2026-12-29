@@ -8,8 +8,8 @@ compare with the independently calculated values.
 -/
 
 import LeanVerification.Trace
-import LeanVerification.CMRef
-import LeanVerification.Ordering
+import LeanVerification.TauCorrespondence
+import LeanVerification.OrderingEquivocation
 
 namespace CordialMiners
 
@@ -148,9 +148,11 @@ structure ReplayDag where
   blocklace : Blocklace
   valid : ValidBlocklace blocklace
   blocks : List ReplayedBlock
+  blocks_mem : ∀ block ∈ blocks, block.formalId ∈ blocklace.keys
 
 def ReplayDag.empty : ReplayDag :=
-  { blocklace := emptyBlocklace, valid := ValidBlocklace.empty, blocks := [] }
+  { blocklace := emptyBlocklace, valid := ValidBlocklace.empty, blocks := [],
+    blocks_mem := by simp }
 
 def ReplayDag.findHash? (dag : ReplayDag) (hash : String) : Option ReplayedBlock :=
   dag.blocks.find? (fun block => block.rustHash == hash)
@@ -208,8 +210,21 @@ def ReplayDag.insertBlock (dag : ReplayDag) (nodeIndex : String → Option NodeI
           if actualWave != wave then
             throw s!"wave mismatch for {event.blockHash}: Rust={wave}, Lean={actualWave}"
       | none => pure ()
-      pure { blocklace := blocklace', valid := valid', blocks := dag.blocks ++
-        [⟨event.blockHash, block.id, event.creator, reportedRound, event.parentHashes⟩] }
+      let entry : ReplayedBlock :=
+        ⟨event.blockHash, block.id, event.creator, reportedRound, event.parentHashes⟩
+      pure {
+        blocklace := blocklace'
+        valid := valid'
+        blocks := dag.blocks ++ [entry]
+        blocks_mem := by
+          intro b hb
+          apply Finmap.mem_keys.mpr
+          apply Finmap.mem_insert.mpr
+          rcases List.mem_append.mp hb with old | fresh
+          · exact Or.inr (Finmap.mem_keys.mp (dag.blocks_mem b old))
+          · obtain rfl := List.mem_singleton.mp fresh
+            exact Or.inl rfl
+      }
     else throw s!"formal block id collision while inserting {event.blockHash}"
   else throw s!"missing predecessor while inserting {event.blockHash}"
 
@@ -389,11 +404,36 @@ private def checkPackageEvent (nodeId peerId : String) (hashes : List String)
   for hash in hashes do
     if hash.isEmpty then throw s!"{kind} contains an empty block hash"
 
+def ReplayDag.domain (dag : ReplayDag) := dag.blocks.map ReplayedBlock.formalId
+
+theorem ReplayDag.domain_mem (dag : ReplayDag) :
+    ∀ id ∈ dag.domain, id ∈ dag.blocklace.keys := by
+  intro id h
+  obtain ⟨block, hb, rfl⟩ := List.mem_map.mp h
+  exact dag.blocks_mem block hb
+
+/-- Keep the leader for the independent Rust comparison, but check the whole
+formal order before looking up the Rust hashes for the result. -/
+def ReplayDag.checkedTau (dag : ReplayDag) (config : ReplayConfig) (wave : Nat) :
+    Except String (BlockId × List BlockId) :=
+  let key := fun id => (dag.findFormal? id).map ReplayedBlock.rustHash |>.getD ""
+  checkTauResult dag.blocklace (CMRef.computeTau config.bonds config.validatorSet
+    dag.blocklace dag.valid config.wavelength config.leader dag.domain key wave)
+
+/-- Safety of replay's formal IDs, independently of the Rust-reported sequence. -/
+theorem ReplayDag.checkedTau_safe (dag : ReplayDag) (config : ReplayConfig) (wave : Nat)
+    {leader : BlockId} {order : List BlockId}
+    (h : dag.checkedTau config wave = .ok (leader, order)) :
+    CMRef.IsTopologicalOrder (CMRef.blockParents dag.blocklace) order order ∧
+      ForkFree dag.blocklace order := by
+  unfold ReplayDag.checkedTau at h
+  obtain ⟨hRun, hChecked⟩ := checkTauResult_ok_iff.mp h
+  have hRef := tauRef_of_computeTau hRun hChecked
+  exact ⟨tauRef_correct _ _ _ _ _ _ _ _ _ _ hRef,
+    tauRef_forkFree _ _ _ _ _ _ _ _ _ dag.domain_mem _ hRef⟩
+
 private def computeTau (state : ReplayState) (wave : Nat) : Except String (ReplayedBlock × List String) := do
-  let key := fun id => (state.dag.findFormal? id).map ReplayedBlock.rustHash |>.getD ""
-  let domain := state.dag.blocks.map ReplayedBlock.formalId
-  let (latestId, orderIds) ← CMRef.computeTau state.config.bonds state.config.validatorSet
-    state.dag.blocklace state.dag.valid state.config.wavelength state.config.leader domain key wave
+  let (latestId, orderIds) ← state.dag.checkedTau state.config wave
   let latest ← match state.dag.findFormal? latestId with
     | some block => pure block
     | none => throw "CMRef tau returned an unknown leader"

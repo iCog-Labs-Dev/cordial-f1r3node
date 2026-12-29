@@ -1,4 +1,5 @@
 import LeanVerification.Replay
+import LeanVerification.OrderingEquivocationWavelength3Examples
 
 open CordialMiners
 
@@ -145,12 +146,77 @@ private def negativeTests (base : String) : IO Bool := do
       IO.println s!"[negative/setup] FAIL: {reason}"
       pure false
 
+-- Instantiate the reverse theorem on the wavelength-three example whose
+-- two nonempty epochs retain the branch emitted before acknowledgement.
+open TauEquivocationExample TauEquivocationExample.WavelengthThree in
+example : CMRef.computeTau bonds validators afterAck afterAck_valid 3 selectLeader
+    secondDomain toString 2 = .ok (leader6.id, secondOutput) :=
+  computeTau_of_tauRef second_tau_output second_tau_plan
+
+open TwoWaveExample in
+/-- Exercise the formal output guard directly. A malformed Rust order would
+instead be rejected later, during the independent hash comparison. -/
+private def tauGuardTests : IO Bool := do
+  let invalid := fun order =>
+    match checkTauResult B2 (.ok (block1.id, order)) with
+    | .error reason => reason == "tau output failed duplicate/predecessor validation"
+    | .ok _ => false
+  let empty := match tauRef bonds validators B0 B0_valid 1 selectLeader [] key 0 with
+    | .ok [] => true
+    | _ => false
+  let propagated := match checkTauResult B2 (.error "plan failed") with
+    | .error "plan failed" => true
+    | _ => false
+  let checks := [
+    ("duplicate", invalid [block0.id, block0.id]),
+    ("child-first", invalid [block1.id, block0.id]),
+    ("empty-reference", empty),
+    ("plan-error", propagated)]
+  for (name, ok) in checks do
+    IO.println s!"[tau/{name}] {if ok then "PASS ✓" else "FAIL"}"
+  pure (checks.all Prod.snd)
+
+/-- A two-epoch chain at wavelength one. Reverse lexical hash order forces
+the parent edge, rather than the tie-break key, to determine the output. -/
+private def tauReplayTests : IO Bool := do
+  let config : ReplayConfig :=
+    ⟨"fnv1a64-v1", "", 1, [⟨"01", 1⟩], [⟨0, "01"⟩, ⟨1, "01"⟩]⟩
+  let config := { config with weightTableHash := computeWeightTableHash config }
+  let inserts : List TraceEvent := [
+    .insertBlock ⟨"01", some 0, some 0, "bb", [], [], "01", none⟩,
+    .insertBlock ⟨"01", some 1, some 1, "aa", ["bb"], [], "01", none⟩]
+  let run := fun leader order =>
+    TraceEvent.runTauOrder ⟨"01", 1, 1, leader, order, 2⟩
+  let trace := inserts ++ [run "aa" ["bb", "aa"],
+    .emitOutput ⟨"01", 1, "bb", 0, computeOutputPrefixHash ["bb"]⟩,
+    .emitOutput ⟨"01", 1, "aa", 1, computeOutputPrefixHash ["bb", "aa"]⟩]
+  let state ← match validateConfig config >>= fun c => replayEvents c trace with
+    | .error reason =>
+      IO.println s!"[tau/two-epoch] FAIL: {reason}"
+      return false
+    | .ok state => pure state
+  let ok := state.tauChecks == 1 && state.outputChecks == 2 && state.emitted == ["bb", "aa"]
+  IO.println s!"[tau/two-epoch] {if ok then "PASS ✓" else "FAIL"}"
+  let checks ← [
+    expectFailure "tau-no-leader" "Lean found no finalized leader for tau" config
+      [run "aa" ["bb", "aa"]],
+    expectFailure "tau-wrong-leader" "tau leader mismatch" config
+      (inserts ++ [run "bb" ["bb", "aa"]]),
+    expectFailure "tau-duplicate" "tau order mismatch" config
+      (inserts ++ [run "aa" ["bb", "bb"]]),
+    expectFailure "tau-child-first" "tau order mismatch" config
+      (inserts ++ [run "aa" ["aa", "bb"]])
+  ].mapM id
+  pure (ok && checks.all id)
+
 def main : IO Unit := do
   let base := "traces"
   let parserOk ← parserTests base
   let negativeOk ← negativeTests base
-  if parserOk && negativeOk then
-    IO.println "\n✓ Parser and negative conformance tests passed"
+  let guardOk ← tauGuardTests
+  let tauOk ← tauReplayTests
+  if parserOk && negativeOk && guardOk && tauOk then
+    IO.println "\n✓ Parser and replay conformance tests passed"
   else
-    IO.println "\n✗ Parser or negative conformance test failed"
+    IO.println "\n✗ Parser or replay conformance test failed"
     IO.Process.exit 1

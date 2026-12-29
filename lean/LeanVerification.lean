@@ -19,6 +19,7 @@ import LeanVerification.Ordering
 import LeanVerification.WeightEpoch
 import LeanVerification.CMRef
 import LeanVerification.OrderingProofs
+import LeanVerification.TauCorrespondence
 import LeanVerification.OrderingEquivocation
 import LeanVerification.OrderingEquivocationExamples
 import LeanVerification.OrderingEquivocationWavelength3Examples
