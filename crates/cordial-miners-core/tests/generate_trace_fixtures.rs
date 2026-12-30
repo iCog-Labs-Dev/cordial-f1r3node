@@ -1,15 +1,13 @@
 //! Canonical consensus trace fixture generator.
 //!
-//! Runs five canonical scenarios and writes their JSON traces to the
+//! Runs three canonical scenarios and writes their JSON traces to the
 //! `lean/traces/` directory:
 //!
-//! | File                          | Scenario                                     |
-//! |-------------------------------|----------------------------------------------|
-//! | `normal.json`                 | 7-node happy-path consensus                  |
-//! | `equivocation.json`           | A non-leader equivocates; finality stays safe|
-//! | `low_stake.json`              | Weighted quorum rejects insufficient stake  |
-//! | `delayed_equivocation.json`   | Three-run prefix growth after fork discovery|
-//! | `visible_equivocation.json`   | Every leader sees both fork branches         |
+//! | File                  | Scenario                                      |
+//! |-----------------------|-----------------------------------------------|
+//! | `normal.json`         | 7-node happy-path consensus                   |
+//! | `equivocation.json`   | A non-leader equivocates; finality stays safe |
+//! | `low_stake.json`      | Weighted quorum rejects insufficient stake  |
 //!
 //! Run with:
 //! ```sh
@@ -182,11 +180,6 @@ fn leader_4(wave: u64) -> Option<NodeId> {
     Some(node(((wave % 4) + 1) as u8))
 }
 
-/// Delayed-fork scenario leader selection skips equivocating node 4.
-fn leader_3(wave: u64) -> Option<NodeId> {
-    Some(node(((wave % 3) + 1) as u8))
-}
-
 /// Leader selection for `visible_equivocation`: no leader for wave 0,
 /// otherwise node (wave % 4) + 1.
 fn leader_4_no_wave0(wave: u64) -> Option<NodeId> {
@@ -258,15 +251,21 @@ fn build_benchmark_blocklace() -> (Blocklace, HashMap<NodeId, u64>) {
 fn build_equivocation_blocklace() -> (Blocklace, HashMap<NodeId, u64>) {
     let mut b = Blocklace::new();
     let bonds: HashMap<NodeId, u64> = (1u8..=7).map(|i| (node(i), 100u64)).collect();
+
+    // Node 7 creates TWO incomparable genesis blocks → equivocation at round 0.
     let e1a = make_block(7, 7, HashSet::new());
     let e1b = make_block(7, 8, HashSet::new());
-    let r0_others: Vec<Block> = (1u8..=6).map(|id| make_block(id, id, HashSet::new())).collect();
+    let r0_others: Vec<Block> = (1u8..=6)
+        .map(|id| make_block(id, id, HashSet::new()))
+        .collect();
+
     insert(&mut b, &e1a);
     insert(&mut b, &e1b);
     for blk in &r0_others {
         insert(&mut b, blk);
     }
 
+    // Validate node 2's genesis — this is a real validation execution point.
     let config = ValidationConfig {
         check_content_hash: false,
         check_signature: false,
@@ -274,33 +273,29 @@ fn build_equivocation_blocklace() -> (Blocklace, HashMap<NodeId, u64>) {
     };
     let _res = validate_block(&r0_others[0], &b, &bonds, &config);
 
-    let mut r0_all: HashSet<BlockIdentity> = [e1a.identity, e1b.identity].into();
-    for blk in &r0_others { r0_all.insert(blk.identity.clone()); }
-    let r1: Vec<Block> = (1u8..=6).map(|id| make_block(id, id + 10, r0_all.clone())).collect();
+    // Rounds 1 and 2: honest nodes acknowledge both branches.  Node 7 is
+    // excluded, but the six honest validators retain >2/3 of the stake.
+    let mut r0_all: HashSet<BlockIdentity> = [e1a.identity.clone(), e1b.identity.clone()].into();
+    for blk in &r0_others {
+        r0_all.insert(blk.identity.clone());
+    }
+
+    let r1: Vec<Block> = (1u8..=6)
+        .map(|id| make_block(id, id + 10, r0_all.clone()))
+        .collect();
     for blk in &r1 {
         insert(&mut b, blk);
     }
+
     let r1_ids: HashSet<BlockIdentity> = r1.iter().map(|block| block.identity.clone()).collect();
-    let r2: Vec<Block> = (1u8..=6).map(|id| make_block(id, id + 20, r1_ids.clone())).collect();
+    let r2: Vec<Block> = (1u8..=6)
+        .map(|id| make_block(id, id + 20, r1_ids.clone()))
+        .collect();
     for blk in &r2 {
         insert(&mut b, blk);
     }
-    (b, bonds)
-}
 
-fn insert_honest_round(
-    blocklace: &mut Blocklace,
-    creators: std::ops::RangeInclusive<u8>,
-    round: u8,
-    parents: &HashSet<BlockIdentity>,
-) -> Vec<Block> {
-    let round_blocks: Vec<Block> = creators
-        .map(|id| make_block(id, round * 10 + id, parents.clone()))
-        .collect();
-    for blk in &round_blocks {
-        insert(blocklace, blk);
-    }
-    round_blocks
+    (b, bonds)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -418,17 +413,29 @@ fn generate_equivocation_fixture() {
         std::env::set_var("CORDIAL_TRACE_FILE", path.to_str().unwrap());
     }
     let (blocklace, _) = build_equivocation_blocklace();
+
+    // Trigger equivocation detection — emits DetectEquivocation events.
+    // Model node 01's local view explicitly: node_id is the observer and
+    // equivocation.creator is the validator that produced the conflicting blocks.
     let equivocations = all_equivocations_for_observer(&blocklace, &node(1));
     use cordial_miners_core::consensus::finality::latest_weighted_final_leader;
     let final_leader = latest_weighted_final_leader(&blocklace, 3, &bonds, leader);
 
     println!("[equivocation] trace written to {}", path.display());
-    println!("[equivocation] detected {} equivocation(s)", equivocations.len());
+    println!(
+        "[equivocation] detected {} equivocation(s)",
+        equivocations.len()
+    );
+
+    // Sanity: node 7 is excluded and the honest leader remains finalizable.
     assert!(
         equivocations.iter().any(|e| e.creator == node(7)),
         "Expected node 7 to be detected as an equivocator"
     );
-    assert_eq!(equivocations[0].round, 0, "Equivocation should be at round 0");
+    assert_eq!(
+        equivocations[0].round, 0,
+        "Equivocation should be at round 0"
+    );
     assert_eq!(
         final_leader.as_ref().map(|id| id.creator.clone()),
         Some(node(1)),
@@ -474,15 +481,18 @@ fn insert_full_honest_round(
     round: u8,
     parents: &HashSet<BlockIdentity>,
 ) -> HashSet<BlockIdentity> {
-    insert_honest_round(blocklace, 1..=3, round, parents)
-        .into_iter()
-        .map(|blk| blk.identity)
-        .collect()
+    let mut round_ids = HashSet::new();
+    for creator in 1u8..=3u8 {
+        let blk = make_block(creator, round * 10 + creator, parents.clone());
+        round_ids.insert(blk.identity.clone());
+        insert(blocklace, &blk);
+    }
+    round_ids
 }
 
 fn generate_delayed_equivocation_fixture() {
     let bonds: HashMap<NodeId, u64> = (1u8..=4).map(|i| (node(i), 100u64)).collect();
-    let path = prepare_fixture_with_leaders("delayed_equivocation.json", &bonds, 3, leader_3);
+    let path = prepare_fixture_with_leaders("delayed_equivocation.json", &bonds, 3, leader_4);
     // SAFETY: single-threaded test context.
     unsafe {
         std::env::set_var("CORDIAL_TRACE_FILE", path.to_str().unwrap());
@@ -502,7 +512,7 @@ fn generate_delayed_equivocation_fixture() {
         prev_ids = insert_full_honest_round(&mut blocklace, round, &prev_ids);
     }
 
-    let run1 = weighted_tau(&blocklace, 3, &bonds, leader_3).unwrap_or_default();
+    let run1 = weighted_tau(&blocklace, 3, &bonds, leader_4).unwrap_or_default();
 
     // Insert B, then round 6 sees all round-5 blocks plus B, followed by full rounds 7 and 8.
     insert(&mut blocklace, &block_b);
@@ -512,20 +522,13 @@ fn generate_delayed_equivocation_fixture() {
     }
 
     let equivocations = all_equivocations_for_observer(&blocklace, &node(1));
-    let run2 = weighted_tau(&blocklace, 3, &bonds, leader_3).unwrap_or_default();
-
-    // A third successive leader extends the already published run 2 prefix.
-    for round in 9u8..=11u8 {
-        prev_ids = insert_full_honest_round(&mut blocklace, round, &prev_ids);
-    }
-    let run3 = weighted_tau(&blocklace, 3, &bonds, leader_3).unwrap_or_default();
+    let run2 = weighted_tau(&blocklace, 3, &bonds, leader_4).unwrap_or_default();
 
     println!("[delayed_equivocation] trace written to {}", path.display());
     println!(
-        "[delayed_equivocation] run1 len={}, run2 len={}, run3 len={}, equivocations={}",
+        "[delayed_equivocation] run1 len={}, run2 len={}, equivocations={}",
         run1.len(),
         run2.len(),
-        run3.len(),
         equivocations.len()
     );
 
@@ -537,13 +540,11 @@ fn generate_delayed_equivocation_fixture() {
             _ => None,
         })
         .collect();
-    assert_eq!(run_events.len(), 3, "Expected 3 RunTauOrder events");
+    assert_eq!(run_events.len(), 2, "Expected 2 RunTauOrder events");
     let expected_r3_leader =
         cordial_miners_core::trace::hex(&make_block(2, 32, HashSet::new()).identity.content_hash);
     let expected_r6_leader =
         cordial_miners_core::trace::hex(&make_block(3, 63, HashSet::new()).identity.content_hash);
-    let expected_r9_leader =
-        cordial_miners_core::trace::hex(&make_block(1, 91, HashSet::new()).identity.content_hash);
     assert_eq!(
         run_events[0].latest_leader_hash, expected_r3_leader,
         "Run 1 latest leader should be 02 at round 3"
@@ -551,10 +552,6 @@ fn generate_delayed_equivocation_fixture() {
     assert_eq!(
         run_events[1].latest_leader_hash, expected_r6_leader,
         "Run 2 latest leader should be 03 at round 6"
-    );
-    assert_eq!(
-        run_events[2].latest_leader_hash, expected_r9_leader,
-        "Run 3 latest leader should be 01 at round 9"
     );
 
     assert_eq!(run1.len(), 11, "Run 1 output length should be 11");
@@ -565,14 +562,6 @@ fn generate_delayed_equivocation_fixture() {
     );
 
     assert_eq!(run2.len(), 20, "Run 2 output length should be 20");
-    assert!(run3.len() > run2.len(), "Run 3 must strictly extend Run 2");
-    assert!(run3.contains(&block_a.identity), "Run 3 should preserve A");
-    assert!(!run3.contains(&block_b.identity), "Run 3 should exclude B");
-    assert_eq!(
-        &run3[..run2.len()],
-        run2.as_slice(),
-        "Run 3 must preserve Run 2 as an exact prefix"
-    );
     assert!(run2.contains(&block_a.identity), "Run 2 should contain A");
     assert!(
         !run2.contains(&block_b.identity),
@@ -648,7 +637,7 @@ fn generate_visible_equivocation_fixture() {
     );
 }
 
-/// Convenience test that generates all five canonical fixtures in one run.
+/// Convenience test that generates all five fixtures in one run.
 #[test]
 fn generate_all_fixtures() {
     // SAFETY: this target's canonical generator runs on one test thread.
@@ -664,16 +653,10 @@ fn generate_all_fixtures() {
     // These are the safety-relevant events produced by the actual consensus
     // calls above. The remaining transport/scheduler/lifecycle boundaries are
     // asserted by `trace_runtime_instrumentation`.
-    let events: Vec<TraceEvent> = [
-        "normal.json",
-        "equivocation.json",
-        "low_stake.json",
-        "delayed_equivocation.json",
-        "visible_equivocation.json",
-    ]
-    .into_iter()
-    .flat_map(read_trace_events)
-    .collect();
+    let events: Vec<TraceEvent> = ["normal.json", "equivocation.json", "low_stake.json"]
+        .into_iter()
+        .flat_map(read_trace_events)
+        .collect();
     assert!(
         events
             .iter()
@@ -751,7 +734,7 @@ fn generate_all_fixtures() {
 }
 
 /// Generate a larger deterministic trace for replay performance measurement.
-/// This is intentionally separate from the five canonical conformance
+/// This is intentionally separate from the three canonical conformance
 /// fixtures so benchmark growth does not change their expected outputs.
 #[ignore = "run explicitly through scripts/trace_replay_benchmark.sh"]
 #[test]

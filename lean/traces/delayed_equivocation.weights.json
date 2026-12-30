@@ -35,23 +35,23 @@
     },
     {
       "wave": 3,
-      "node_id": "01"
+      "node_id": "04"
     },
     {
       "wave": 4,
-      "node_id": "02"
-    },
-    {
-      "wave": 5,
-      "node_id": "03"
-    },
-    {
-      "wave": 6,
       "node_id": "01"
     },
     {
-      "wave": 7,
+      "wave": 5,
       "node_id": "02"
+    },
+    {
+      "wave": 6,
+      "node_id": "03"
+    },
+    {
+      "wave": 7,
+      "node_id": "04"
     }
   ]
 }
