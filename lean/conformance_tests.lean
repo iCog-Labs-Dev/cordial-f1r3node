@@ -105,7 +105,8 @@ private def delayedNegativeTests (base : String) : IO Bool := do
         | .runTauOrder tau => some tau
         | _ => none
       let some firstTau := tauRuns[0]? | return false
-      let secondLeader := (tauRuns[1]?).map (·.latestLeaderHash) |>.getD ""
+      let some secondTau := tauRuns[1]? | return false
+      let secondLeader := secondTau.latestLeaderHash
       let waveZeroLeader := config.leader 0
       let waveZeroLeaderHash := events.findSome? fun
         | .insertBlock block =>
@@ -117,7 +118,11 @@ private def delayedNegativeTests (base : String) : IO Bool := do
         | .runTauOrder tau => some <| .runTauOrder { tau with latestLeaderHash := waveZeroLeaderHash }
         | _ => none
       let branchB := (events.findSome? fun
-        | .detectEquivocation fork => fork.conflictingBlockHashes[1]?
+        | .detectEquivocation fork =>
+            let branches := fork.conflictingBlockHashes.eraseDups
+            let present := branches.filter (fun h => secondTau.orderedBlockHashes.contains h)
+            let absent := branches.filter (fun h => !secondTau.orderedBlockHashes.contains h)
+            if present.length == 1 then absent[0]? else none
         | _ => none).getD ""
       let bothBranches := replaceSecondTau events (fun tau =>
         { tau with orderedBlockHashes := tau.orderedBlockHashes ++ [branchB], outputLen := tau.outputLen + 1 })
@@ -126,11 +131,12 @@ private def delayedNegativeTests (base : String) : IO Bool := do
           | first :: second :: rest => second :: first :: rest
           | other => other
         { tau with orderedBlockHashes := hashes })
-      let truncated := match events.reverse.find? fun
-          | .emitOutput _ => true
-          | _ => false with
-        | some output => events.filter fun event => event != output
-        | none => events
+      let nonStrictPrefix := replaceSecondTau events (fun tau =>
+        { tau with orderedBlockHashes := firstTau.orderedBlockHashes, outputLen := firstTau.outputLen })
+      let truncated := events.filter fun
+        | .emitOutput output =>
+            !(output.wave == secondTau.wave && output.outputIndex + 1 == secondTau.outputLen)
+        | _ => true
       let missingFork := removeWhere events fun
         | .detectEquivocation _ => true
         | _ => false
@@ -149,7 +155,8 @@ private def delayedNegativeTests (base : String) : IO Bool := do
       let copiedRunOne := copyRunOneOutputs <| replaceSecondTau events fun _ => firstTau
       let mutations := [
         ("both-branches", bothBranches), ("rewritten-block", rewrittenBlock),
-        ("truncated-run", truncated), ("missing-fork", missingFork),
+        ("non-strict-prefix", nonStrictPrefix),
+        ("truncated-second-run", truncated), ("missing-fork", missingFork),
         ("missing-finality", missingFinality), ("missing-ordering", missingOrdering),
         ("missing-output", missingOutput),
         ("missing-second-leader-finality", missingSecondLeaderFinality),
@@ -161,7 +168,8 @@ private def delayedNegativeTests (base : String) : IO Bool := do
       let results ← [
         expectCheckedFailure "both-branches" "fork violation" "delayed_equivocation" config bothBranches,
         expectCheckedFailure "rewritten-block" "prefix violation" "delayed_equivocation" config rewrittenBlock,
-        expectCheckedFailure "truncated-run" "end of trace after emitting" "delayed_equivocation" config truncated,
+        expectCheckedFailure "non-strict-prefix" "strict prefix violation" "delayed_equivocation" config nonStrictPrefix,
+        expectCheckedFailure "truncated-second-run" "new tau run started before previous output was complete" "delayed_equivocation" config truncated,
         expectCheckedFailure "missing-fork" "missing required" "delayed_equivocation" config missingFork,
         expectCheckedFailure "missing-finality" "missing required" "delayed_equivocation" config missingFinality,
         expectCheckedFailure "missing-ordering" "missing required" "delayed_equivocation" config missingOrdering,

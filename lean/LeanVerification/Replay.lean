@@ -163,6 +163,19 @@ def ReplayDag.formalId? (dag : ReplayDag) (hash : String) : Option BlockId :=
 def ReplayDag.findFormal? (dag : ReplayDag) (id : BlockId) : Option ReplayedBlock :=
   dag.blocks.find? (fun block => block.formalId == id)
 
+private def observesHashFuel (dag : ReplayDag) (fuel : Nat) (observer target : String) : Bool :=
+  if observer == target then true
+  else match fuel with
+    | 0 => false
+    | fuel + 1 =>
+        match dag.findHash? observer with
+        | none => false
+        | some block => block.parentHashes.any fun parent =>
+            observesHashFuel dag fuel parent target
+
+private def ReplayDag.observesHash (dag : ReplayDag) (observer target : String) : Bool :=
+  observesHashFuel dag dag.blocks.length observer target
+
 private def resolveHashes (dag : ReplayDag) (hashes : List String) : Except String (List BlockId) :=
   hashes.mapM fun hash =>
     match dag.formalId? hash with
@@ -684,11 +697,13 @@ private def checkPrefixMonotonicity (tauRuns : List RunTauOrderEvent) : Except S
     | r1 :: r2 :: rest =>
         if !(r1.orderedBlockHashes.isPrefixOf r2.orderedBlockHashes) then
           throw s!"prefix violation: run_tau_order at wave {r2.wave} does not extend wave {r1.wave} as a prefix"
+        else if !(r2.orderedBlockHashes.length > r1.orderedBlockHashes.length) then
+          throw s!"strict prefix violation: run_tau_order at wave {r2.wave} does not strictly extend wave {r1.wave}"
         else
           go (r2 :: rest)
   go tauRuns
 
-private def checkNewScenarioPresence (label : String) (events : List TraceEvent) : Except String Unit := do
+private def checkScenarioPresence (label : String) (events : List TraceEvent) : Except String Unit := do
   if label != "delayed_equivocation" && label != "visible_equivocation" then
     return ()
   let forks := events.filterMap fun
@@ -723,29 +738,69 @@ private def checkNewScenarioPresence (label : String) (events : List TraceEvent)
     | _ => pure ()
   if label == "delayed_equivocation" then
     match tauRuns with
-    | r1 :: r2 :: _ =>
-        if r1.latestLeaderHash == r2.latestLeaderHash then
-          throw "missing required distinct leaders across delayed_equivocation tau runs"
-        if !(r2.orderedBlockHashes.length > r1.orderedBlockHashes.length) then
-          throw "missing required strictly longer second tau run in delayed_equivocation"
-        for fork in forks do
+    | [r1, r2, r3] =>
+        if r1.orderedBlockHashes.isEmpty then
+          throw "missing required non-empty first delayed_equivocation output"
+        if r1.latestLeaderHash == r2.latestLeaderHash || r2.latestLeaderHash == r3.latestLeaderHash ||
+            r1.latestLeaderHash == r3.latestLeaderHash then
+          throw "missing required three distinct finalized leaders across delayed_equivocation tau runs"
+        if !(r1.orderedBlockHashes.isPrefixOf r2.orderedBlockHashes) ||
+            !(r2.orderedBlockHashes.length > r1.orderedBlockHashes.length) then
+          throw "missing required strictly extending second tau run in delayed_equivocation"
+        if !(r2.orderedBlockHashes.isPrefixOf r3.orderedBlockHashes) ||
+            !(r3.orderedBlockHashes.length > r2.orderedBlockHashes.length) then
+          throw "missing required strictly extending third tau run in delayed_equivocation"
+        let hasDelayedFork := forks.any fun fork =>
           let branches := fork.conflictingBlockHashes.eraseDups
           let inRun1 := branches.filter (fun h => r1.orderedBlockHashes.contains h)
           let inRun2 := branches.filter (fun h => r2.orderedBlockHashes.contains h)
-          if !(inRun1.length == 1 && inRun2 == inRun1) then
-            throw "missing required single consistent fork branch across delayed_equivocation runs"
+          let inRun3 := branches.filter (fun h => r3.orderedBlockHashes.contains h)
+          inRun1.length == 1 && inRun2 == inRun1 && inRun3 == inRun1
+        if !hasDelayedFork then
+          throw "missing required preserved branch A and excluded sibling B across delayed_equivocation runs"
     | _ =>
-        throw "missing required two run_tau_order events for delayed_equivocation"
+        throw "missing required three run_tau_order events for delayed_equivocation"
   else if label == "visible_equivocation" then
     for fork in forks do
       let branches := fork.conflictingBlockHashes.eraseDups
       for run in tauRuns do
         if branches.any (fun h => run.orderedBlockHashes.contains h) then
           throw "missing required exclusion of fork branches in visible_equivocation"
+      if !(tauRuns.any fun run => run.orderedBlockHashes.any
+          (fun hash => !(fork.conflictingBlockHashes.contains hash))) then
+        throw "missing required unrelated ordered blocks in visible_equivocation"
+
+private def checkForkAcknowledgements (label : String) (config : ReplayConfig)
+    (events : List TraceEvent) : Except String Unit := do
+  if label != "delayed_equivocation" && label != "visible_equivocation" then return ()
+  let mut dag := ReplayDag.empty
+  let mut forks : List DetectEquivocationEvent := []
+  let allForks := events.filterMap fun
+    | .detectEquivocation fork => some fork
+    | _ => none
+  let mut runIndex := 0
+  for event in events do
+    match event with
+    | .insertBlock block => dag ← insertBlock config dag block
+    | .detectEquivocation fork => forks := forks ++ [fork]
+    | .runTauOrder run =>
+        let leader ← match dag.findHash? run.latestLeaderHash with
+          | some block => pure block
+          | none => throw "missing required emitted leader block in replay DAG"
+        let relevantForks := if label == "delayed_equivocation" then allForks else forks
+        for fork in relevantForks do
+          for branch in fork.conflictingBlockHashes.eraseDups do
+            let branchIsVisibleNow := (dag.findHash? branch).isSome
+            let requiredNow := label == "visible_equivocation" || runIndex > 0 ||
+              (runIndex == 0 && run.orderedBlockHashes.contains branch)
+            if branchIsVisibleNow && requiredNow && !dag.observesHash leader.rustHash branch then
+              throw s!"missing required leader acknowledgement of fork branch {branch}"
+        runIndex := runIndex + 1
+    | _ => pure ()
 
 private def checkStaleLeader (label : String) (config : ReplayConfig)
     (events : List TraceEvent) : Except String Unit := do
-  if label != "delayed_equivocation" && label != "visible_equivocation" then
+  if label != "delayed_equivocation" && label != "visible_equivocation" && label != "equivocation" then
     return ()
   let mut dag := ReplayDag.empty
   for event in events do
@@ -775,7 +830,8 @@ def replayChecked (label : String) (config : ReplayConfig) (events : List TraceE
       | _ => none
     checkPrefixMonotonicity tauRuns
   checkStaleLeader label config events
-  checkNewScenarioPresence label events
+  checkScenarioPresence label events
+  checkForkAcknowledgements label config events
   let state ← replayEvents config events
   scenarioRequirements label state
   pure state
@@ -794,6 +850,11 @@ def replayFile (tracePath configPath label : String) : IO Bool := do
       match replayChecked label config events with
       | .ok state =>
           IO.println s!"[{label}] CONFORMANT ✓\n  events: {events.length}\n  finality checks: {state.finalityChecks}\n  equivocation checks: {state.equivocationChecks}\n  tau checks: {state.tauChecks}\n  output checks: {state.outputChecks}"
+          if label == "delayed_equivocation" then
+            for run in events.filterMap (fun
+                | .runTauOrder tau => some tau
+                | _ => none) do
+              IO.println s!"  ordered sequence wave {run.wave}: {run.orderedBlockHashes}"
           pure true
       | .error reason =>
           IO.println s!"[{label}] MISMATCH ✗\n  {reason}"
