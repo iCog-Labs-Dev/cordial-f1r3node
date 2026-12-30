@@ -17,8 +17,9 @@ Setup:
 - View `B₂`: `L, a0, a1, a2, a3, r1, r2, r3` (`r0` not yet delivered)
 - Common `B`: all nine blocks
 
-This module defines the consensus parameters, the nine blocks, and the three
-blocklaces built via `blocklaceInsert`, and proves `ValidBlocklace` for each.
+This module builds the nine blocks and three valid blocklaces, shows that neither
+view embeds into the other and that both embed into `B`, proves `L` final in each
+view using different witnesses, and applies `same_wave_finality_agreement`.
 
 Owned by Issue 04 (KR4 — Finalized Leader Safety) / Issue #333.
 -/
