@@ -688,14 +688,13 @@ private def checkPrefixMonotonicity (tauRuns : List RunTauOrderEvent) : Except S
           go (r2 :: rest)
   go tauRuns
 
-private def checkForkObservation (label : String) (config : ReplayConfig)
+private def checkScenarioLeaders (label : String) (config : ReplayConfig)
     (events : List TraceEvent) : Except String Unit := do
   if label != "delayed_equivocation" && label != "visible_equivocation" then
     return ()
   let forks := events.filterMap fun
     | .detectEquivocation ev => some ev
     | _ => none
-  if forks.isEmpty then return ()
   let mut dag := ReplayDag.empty
   let mut runIndex := 0
   for event in events do
@@ -703,32 +702,35 @@ private def checkForkObservation (label : String) (config : ReplayConfig)
     | .insertBlock block =>
         dag ← insertBlock config dag block
     | .runTauOrder run =>
-        let leader ← match dag.findHash? run.latestLeaderHash with
+        let maxWave := dag.blocks.foldl
+          (fun acc b => Nat.max acc (waveOfRound b.round config.wavelength)) 0
+        let key := fun id => (dag.findFormal? id).map ReplayedBlock.rustHash |>.getD ""
+        let (some latestId, epochs) ← CMRef.computeTauPlan config.bonds config.validatorSet
+          dag.blocklace dag.valid config.wavelength config.leader dag.domain key maxWave
+          | throw "Lean found no finalized leader for tau"
+        let latest ← match dag.findFormal? latestId with
           | some block => pure block
-          | none => throw s!"missing required leader block {run.latestLeaderHash} for fork observation"
+          | none => throw "stale leader: CMRef tau returned an unknown leader"
+        if latest.rustHash != run.latestLeaderHash then
+          throw s!"stale leader: run_tau_order reported {run.latestLeaderHash}, expected {latest.rustHash} at wave {maxWave}"
         for fork in forks do
           let branches := fork.conflictingBlockHashes.eraseDups
-          let mut observed : List String := []
-          for branch in branches do
-            match dag.findHash? branch with
-            | some block =>
-                if CMRef.checkObserves dag.blocklace dag.valid leader.formalId block.formalId then
-                  observed := observed ++ [branch]
-            | none => pure ()
-          if label == "delayed_equivocation" then
-            match runIndex with
-            | 0 =>
-                let included := branches.filter fun hash =>
-                  run.orderedBlockHashes.contains hash
-                if observed.length != 1 || !sameStringSet observed included then
-                  throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe exactly the included fork branch"
-            | 1 =>
-                if !sameStringSet observed branches then
-                  throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe both fork branches"
-            | _ => pure ()
-          else
-            if !sameStringSet observed branches then
-              throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe both fork branches"
+          let observes := fun (leader : BlockId) (hash : String) =>
+            match dag.findHash? hash with
+            | some block => CMRef.checkObserves dag.blocklace dag.valid leader block.formalId
+            | none => false
+          if label == "visible_equivocation" then
+            -- Earlier leaders can contribute blocks to the same flattened τ output.
+            for epoch in epochs do
+              if !epoch.blocks.isEmpty && !branches.all (observes epoch.leader) then
+                throw s!"missing required fork observation: emitting leader {key epoch.leader} must observe both fork branches"
+          else if runIndex == 0 then
+            let observed := branches.filter (observes latestId)
+            let included := branches.filter run.orderedBlockHashes.contains
+            if observed.length != 1 || !sameStringSet observed included then
+              throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe exactly the included fork branch"
+          else if !branches.all (observes latestId) then
+            throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe both fork branches"
         runIndex := runIndex + 1
     | _ => pure ()
 
@@ -755,15 +757,15 @@ private def checkNewScenarioPresence (label : String) (events : List TraceEvent)
     | _ => false
   if !hasEmit then
     throw "missing required emit_output event"
-  let mut finalizedLeaders : List String := []
+  let mut finalizedLeaders : List (Nat × String) := []
   for event in events do
     match event with
     | .computeFinality ev =>
         if ev.decision == "finalized" then
-          finalizedLeaders := ev.blockHash :: finalizedLeaders
+          finalizedLeaders := (ev.wave, ev.blockHash) :: finalizedLeaders
     | .runTauOrder ev =>
-        if !finalizedLeaders.contains ev.latestLeaderHash then
-          throw s!"missing required earlier finalized compute_finality for run_tau_order leader {ev.latestLeaderHash}"
+        if !finalizedLeaders.contains (ev.wave, ev.latestLeaderHash) then
+          throw s!"missing required earlier finalized compute_finality for run_tau_order leader {ev.latestLeaderHash} at wave {ev.wave}"
     | _ => pure ()
   if label == "delayed_equivocation" then
     match tauRuns with
@@ -815,29 +817,6 @@ private def checkNewScenarioPresence (label : String) (events : List TraceEvent)
         if branches.any (fun h => run.orderedBlockHashes.contains h) then
           throw "missing required exclusion of fork branches in visible_equivocation"
 
-private def checkStaleLeader (label : String) (config : ReplayConfig)
-    (events : List TraceEvent) : Except String Unit := do
-  if label != "delayed_equivocation" && label != "visible_equivocation" then
-    return ()
-  let mut dag := ReplayDag.empty
-  for event in events do
-    match event with
-    | .insertBlock ev =>
-        dag ← insertBlock config dag ev
-    | .runTauOrder run =>
-        let maxWave := dag.blocks.foldl
-          (fun acc b => Nat.max acc (waveOfRound b.round config.wavelength)) 0
-        let key := fun id => (dag.findFormal? id).map ReplayedBlock.rustHash |>.getD ""
-        let domain := dag.blocks.map ReplayedBlock.formalId
-        let (latestId, _) ← CMRef.computeTau config.bonds config.validatorSet
-          dag.blocklace dag.valid config.wavelength config.leader domain key maxWave
-        let latest ← match dag.findFormal? latestId with
-          | some block => pure block
-          | none => throw "stale leader: CMRef tau returned an unknown leader"
-        if latest.rustHash != run.latestLeaderHash then
-          throw s!"stale leader: run_tau_order reported {run.latestLeaderHash}, expected {latest.rustHash} at wave {maxWave}"
-    | _ => pure ()
-
 def replayChecked (label : String) (config : ReplayConfig) (events : List TraceEvent) :
     Except String ReplayState := do
   checkForkExclusion events
@@ -846,8 +825,7 @@ def replayChecked (label : String) (config : ReplayConfig) (events : List TraceE
       | .runTauOrder ev => some ev
       | _ => none
     checkPrefixMonotonicity tauRuns
-  checkStaleLeader label config events
-  checkForkObservation label config events
+  checkScenarioLeaders label config events
   checkNewScenarioPresence label events
   let state ← replayEvents config events
   scenarioRequirements label state

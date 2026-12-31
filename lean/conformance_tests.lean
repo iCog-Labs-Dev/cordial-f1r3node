@@ -228,7 +228,22 @@ private def visibleObservationNegativeTests (base : String) : IO Bool := do
         | other => other
       if !(← changedEvents "visible-missing-observation" events missingObservation) then
         return false
-      expectCheckedFailure "visible-missing-observation" "fork observation" "visible_equivocation" config missingObservation
+      -- The wave-zero leader emits the same first block but sees neither branch.
+      let earlierLeader := { config with leaders := ⟨0, "01"⟩ :: config.leaders }
+      -- Keep output events consistent with the run while leaving finality at wave 1.
+      let wrongWave : List TraceEvent := events.map fun
+        | .runTauOrder run => .runTauOrder { run with wave := run.wave + 1 }
+        | .emitOutput output => .emitOutput { output with wave := output.wave + 1 }
+        | event => event
+      let results ← [
+        expectCheckedFailure "visible-missing-observation" "fork observation"
+          "visible_equivocation" config missingObservation,
+        expectCheckedFailure "visible-earlier-leader" "fork observation: emitting leader"
+          "visible_equivocation" earlierLeader events,
+        expectCheckedFailure "visible-wrong-wave" "earlier finalized compute_finality"
+          "visible_equivocation" config wrongWave
+      ].mapM id
+      pure (results.all id)
 
 private def parserTests (base : String) : IO Bool := do
   let schema ← readTraceFile s!"{base}/schema_all_events.json"
