@@ -215,6 +215,58 @@ the ratifier and approver levels uses the honest-kernel lemmas from KR3
 (`Weights.lean:honest_triple_intersection`). The equivocation exclusion
 (`approves_exclusion` from KR2) provides the final contradiction.
 
+### Agreement across compatible views (`CompatibleViews.lean`)
+
+`same_wave_finality_agreement` extends single-blocklace safety to two valid
+local views `B₁` and `B₂` that both embed monotonically into a common valid
+blocklace `B`.
+
+```lean
+theorem same_wave_finality_agreement
+    (bonds : NodeId → ℕ) (validators : Finset NodeId)
+    (B₁ B₂ B : Blocklace)
+    (hV₁ : ValidBlocklace B₁) (hV₂ : ValidBlocklace B₂) (hV : ValidBlocklace B)
+    (hsub₁ : SubBlocklace B₁ B) (hsub₂ : SubBlocklace B₂ B)
+    (wave wavelength : ℕ) (hwl : 0 < wavelength)
+    (sel : ℕ → Option NodeId)
+    (honestNodes : Finset NodeId)
+    (hH_sub : honestNodes ⊆ validators)
+    (hH_maj : StrictTwoThirdsMaj bonds validators honestNodes)
+    (hHonest : ∀ v ∈ honestNodes, HonestIn B v)
+    (b₁ b₂ : BlockId)
+    (hb₁ : FinalLeader bonds validators B₁ hV₁ wave wavelength sel b₁)
+    (hb₂ : FinalLeader bonds validators B₂ hV₂ wave wavelength sel b₂) :
+    b₁ = b₂
+```
+
+The proof takes two steps. First, it lifts `hb₁` and `hb₂` into `B` with
+`FinalLeader_of_subBlocklace`. Then, it applies `no_conflicting_finals` in `B`.
+
+**Delayed-delivery example (`CompatibleViewsExamples.lean`).** Four validators
+(`0, 1, 2, 3`) each have weight `1`, with wavelength `3`, wave `0`, and leader
+`0`. View `B₁` holds `L, a0, a1, a2, r0, r1, r2` (validator `3`'s blocks have
+not arrived). View `B₂` holds `L, a0, a1, a2, a3, r1, r2, r3` (`r0` has not
+arrived). Neither view embeds into the other, and both embed into the common
+valid blocklace `B` containing all nine blocks. `L` is finalized in both views
+using different witnesses (`{r0, r1, r2}` in `B₁`, `{r1, r2, r3}` in `B₂`).
+`views_agree` calls `same_wave_finality_agreement` to prove that any two blocks
+finalized for wave `0` in `B₁` and `B₂` are equal. `final_in_B₂_eq_L` uses
+`views_agree` and `L_final_B₁` to prove that any block finalized for wave `0`
+in `B₂` equals `L.id`. The example uses no `native_decide`.
+
+**Why local honesty is not enough.** A validator can send one block to view `B₁`
+and a conflicting block to view `B₂`. It looks honest in each view on its own.
+The union shows the equivocation. Because of this, honesty must be assumed in
+the common blocklace `B`.
+
+**Assumptions that still need justification for real validator histories.**
+- A common valid blocklace `B` containing both views exists.
+- Over two thirds of the bond weight stays honest in `B`.
+- Both views use the same validators, weights, wavelength, and leader schedule.
+
+**Out of scope.** Dynamic weights are out of scope. Proving that arbitrary live
+views always have a valid common extension is also out of scope.
+
 ---
 
 ## Tau Ordering (`Ordering.lean`)

@@ -16,6 +16,8 @@ import LeanVerification.SlashingRefExamples
 import LeanVerification.Approval
 import LeanVerification.Finality
 import LeanVerification.Ordering
+import LeanVerification.CompatibleViews
+import LeanVerification.CompatibleViewsExamples
 import LeanVerification.CMRef
 import LeanVerification.OrderingProofs
 import LeanVerification.TauCorrespondence
