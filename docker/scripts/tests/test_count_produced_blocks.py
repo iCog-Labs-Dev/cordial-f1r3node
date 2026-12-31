@@ -40,7 +40,7 @@ def chain(tip, per_height=2, skip=(), extra=()):
 
 class ProducedBlockTests(unittest.TestCase):
     def count(self, fetch, start_ms=50_000, end_ms=90_000):
-        return COUNTER.count_blocks(start_ms, end_ms, 50, ["http://node"], fetch,
+        return COUNTER.count_blocks(start_ms, end_ms, {"http://node": 50}, fetch,
                                     sleep=lambda _: None)
 
     def test_counts_every_block_inside_the_window_including_both_ends(self):
@@ -63,7 +63,7 @@ class ProducedBlockTests(unittest.TestCase):
         def grow(_):
             tip[0] += 1
 
-        count = COUNTER.count_blocks(50_000, 90_000, 50, ["http://node"],
+        count = COUNTER.count_blocks(50_000, 90_000, {"http://node": 50},
                                      self.http_500_past_tip(tip), sleep=grow)
         self.assertEqual(count, 41 * 2)
 
@@ -100,15 +100,21 @@ class ProducedBlockTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reach back"):
             self.count(chain(tip=200), start_ms=10_000)
 
-    def two_nodes(self, second):
+    def two_nodes(self, second, second_height=50):
         """Route requests by host: "a" holds the shared chain, "b" is given."""
         shared = chain(tip=200)
 
         def fetch(url):
             return (shared if url.startswith("http://a/") else second)(url)
 
-        return COUNTER.count_blocks(50_000, 90_000, 50, ["http://a", "http://b"], fetch,
-                                    sleep=lambda _: None)
+        heights = {"http://a": 50, "http://b": second_height}
+        return COUNTER.count_blocks(50_000, 90_000, heights, fetch, sleep=lambda _: None)
+
+    def test_lagging_validator_produces_below_first_validators_search_range(self):
+        # A starts at height 50 and scans from 30. B starts at 28 and produces
+        # a private block at 29 during the window before catching up to A.
+        lagging = chain(tip=200, extra=[(29, 51_000)])
+        self.assertEqual(self.two_nodes(lagging, second_height=28), 83)
 
     def test_block_held_by_only_one_node_is_counted_once(self):
         with_private_block = chain(tip=200, extra=[(70, 70_000)])
@@ -128,12 +134,34 @@ class ProducedBlockTests(unittest.TestCase):
             for name, value in (("start-epoch", 40), ("before.status-epoch-ms", 50_800),
                                 ("after.status-epoch-ms", 90_100), ("end-epoch", 100)):
                 (report / f"{name}.txt").write_text(f"{value}\n")
-            (report / "before.status.json").write_text(
-                json.dumps({"lastFinalizedBlockNumber": 50}))
+            (report / "before.node-urls.txt").write_text("http://a/\nhttp://b\n")
+            for index, height in enumerate((50, 28), start=1):
+                (report / f"before.node-{index}.status.json").write_text(
+                    json.dumps({"lastFinalizedBlockNumber": height}))
             with mock.patch.object(COUNTER, "count_blocks", return_value=3) as count, \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(COUNTER.main([directory, "http://a/", "http://b"]), 0)
-            count.assert_called_once_with(50_800, 90_100, 50, ["http://a", "http://b"])
+            count.assert_called_once_with(50_800, 90_100, {"http://a": 50, "http://b": 28})
+
+    def test_reordered_urls_cannot_use_another_validators_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory)
+            (report / "before.node-urls.txt").write_text("http://a\nhttp://b\n")
+            with self.assertRaisesRegex(ValueError, "order differ"):
+                COUNTER.read_start_heights(report, ["http://b", "http://a"])
+
+    def test_missing_or_invalid_second_status_cannot_fall_back_to_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory)
+            (report / "before.node-urls.txt").write_text("http://a\nhttp://b\n")
+            (report / "before.node-1.status.json").write_text('{"lastFinalizedBlockNumber":50}')
+            for height in (None, -1, True, 1.5, "28"):
+                with self.subTest(height=height):
+                    if height is not None:
+                        (report / "before.node-2.status.json").write_text(
+                            json.dumps({"lastFinalizedBlockNumber": height}))
+                    with self.assertRaisesRegex(ValueError, "http://b"):
+                        COUNTER.read_start_heights(report, ["http://a", "http://b"])
 
     def test_blocks_in_partial_seconds_outside_the_window_are_excluded(self):
         fetch = chain(60, extra=[(50, stamp) for stamp in (50_799, 50_800, 50_900, 50_901)])

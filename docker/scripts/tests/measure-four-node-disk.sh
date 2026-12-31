@@ -116,7 +116,10 @@ cat >"$tmp_dir/mock/curl" <<'MOCK_CURL'
 [ "${MOCK_FAIL:-}" != curl ] || exit 56
 for argument do url="$argument"; done
 case "$url" in
-  */api/status) echo '{"lastFinalizedBlockNumber":1}' ;;
+  *:52403/api/status)
+    [ "${MOCK_FAIL:-}" != second-status ] || exit 56
+    echo '{"lastFinalizedBlockNumber":28}' ;;
+  */api/status) echo '{"lastFinalizedBlockNumber":50}' ;;
   http://localhost/system/df)
     [ "${MOCK_FAIL:-}" != system-df-api ] || { echo 'mock Docker API failure' >&2; exit 57; }
     if [ "${MOCK_DOCKER_API:-}" = invalid ]; then
@@ -131,16 +134,36 @@ MOCK_CURL
 
 cat >"$tmp_dir/mock/python3" <<'MOCK_PYTHON'
 #!/bin/sh
-# The block counter has its own unit tests; here it only returns a fixed result.
+# Exercise the real counter with a simulated validator HTTP API.
 case "$1" in
   */count_produced_blocks.py)
     printf '%s\n' "$*" >"$2/counter-arguments"
-    if [ ! -s "$2/before.status.json" ]; then
-      echo 'ERROR: produced block count unavailable' >&2
-      echo '{"blocks_created_during_window":"unavailable"}'
-      exit 1
-    fi
-    echo '{"blocks_created_during_window":7}' ;;
+    exec "$REAL_PYTHON" - "$@" <<'PY'
+import io
+import json
+import runpy
+import sys
+import urllib.request
+
+def blocks(url, timeout):
+    if url.endswith("/api/blocks/1"):
+        low = high = 56
+    else:
+        low, high = map(int, url.split("/")[-2:])
+    # Six shared blocks at heights 50..55, plus one private block on node 2.
+    rows = [{"blockInfo": {"blockNumber": h, "blockHash": str(h),
+                           "timestamp": 1000123 + (h - 50) * 50}}
+            for h in range(low, high + 1)]
+    if ":52403/" in url and low <= 29 <= high:
+        rows.append({"blockInfo": {"blockNumber": 29, "blockHash": "private",
+                                   "timestamp": 1000200}})
+    return io.BytesIO(json.dumps(rows).encode())
+
+urllib.request.urlopen = blocks
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+PY
+    ;;
   *) exec "$REAL_PYTHON" "$@" ;;
 esac
 MOCK_PYTHON
@@ -492,10 +515,12 @@ failed_count_report="$tmp_dir/failed-count-report"
 rm -f "$tmp_dir/after"
 printf '{"schema_version":1,"shadow_mode":true,"finalized_hashes":["%064x"]}\n' 1 \
   >"$tmp_dir/por/cordial-validator-4/por/shadow-status.json"
-if SAMPLER_REPORT="$failed_count_report" MOCK_FAIL=curl run_sampler; then
+if SAMPLER_REPORT="$failed_count_report" MOCK_FAIL=second-status run_sampler; then
   echo 'FAIL: unavailable produced block count returned success' >&2; exit 1
 fi
 grep -q 'across the queried nodes: unavailable' "$failed_count_report/disk-growth-report.txt"
+grep -q '52403: cannot read initial status' "$failed_count_report/produced-block-count.error.txt"
+grep -q 'bytes/block unavailable: produced block count is unavailable' "$failed_count_report/disk-growth-report.txt"
 echo 'PASS: unavailable produced block count keeps the disk report and returns nonzero.'
 
 python3 "$repo_root/docker/scripts/tests/test_count_produced_blocks.py"

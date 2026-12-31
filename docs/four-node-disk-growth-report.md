@@ -7,7 +7,7 @@ Date of run: 2026-12-27
 
 **Node volumes remain the dominant measured source of disk growth: 91.4% of the four-category sum.** Container logs account for 8.1%, and observer data and logs account for 0.4%.
 
-| Category (30-minute run) | Growth (bytes) | Share | Per hour | Per produced block (bytes) |
+| Category (30-minute run) | Growth (bytes) | Share | Per hour | Estimated bytes per produced block |
 |---|---:|---:|---:|---:|
 | Node volumes (5) | 172,068,864 | 91.4% | 343.85 MB | 257,588 |
 | Container logs, including rotated (5) | 15,332,693 | 8.1% | 30.64 MB | 22,953 |
@@ -22,7 +22,7 @@ and host free space are listed separately below.
 ## Test conditions
 
 - Duration: 1802.64 s (2026-12-27T13:55:51Z to 14:25:54Z)
-- The original counter reported 668 unique blocks across the queried nodes.
+- Estimated production count: 668 unique blocks across the queried nodes.
 - Finalized blocks: 672 newly finalized blocks observed by all four observers. This can exceed the number created because blocks made before the window can finalize during it.
 - Cluster: one boot node and four validators, started from a fresh reset
 - Load: heartbeat blocks only, no transactions submitted
@@ -31,15 +31,23 @@ and host free space are listed separately below.
 - Host specs queried 2026-12-28: Arch Linux, kernel `7.3.9-arch1-1`, x86_64; Intel Core i7-1355U (10 cores, 12 logical CPUs); 15 GiB RAM and 4 GiB swap; 1 TB NVMe device with a 335 GB ext4 root partition. During the run, Docker filesystem free space decreased by 192,647,168 bytes, from 222,138,281,984 to 221,945,634,816 bytes.
 - Docker client and Compose versions queried 2026-12-28: 29.10.2 and 5.8.1.
 
-The December 27 run recorded whole seconds and included both boundary seconds
-in full. All bytes-per-block figures use the original count of 668.
-The current sampler records millisecond boundaries and rejects
-incomplete height ranges. Hourly rates use each item's own before/after
-measurement times. Observer `por/` measurements exclude only `shadow-status.json.tmp`.
+The December 27 counter included both boundary seconds in full and used the
+first validator's starting height for all four validators. It could include
+blocks outside the window or miss blocks produced by a lagging validator.
+All bytes-per-block estimates use the original count of 668. The recorded
+whole seconds cannot establish the exact count for the millisecond window.
+
+The current sampler records millisecond boundaries and each validator's own
+starting height. It rejects incomplete height ranges. A new run is required
+to measure production with this counter.
+
+Growth in bytes, category shares and hourly rates are independent of the
+block count. Hourly rates use each item's own before/after measurement times.
+Observer `por/` measurements exclude only `shadow-status.json.tmp`.
 
 ## Growth per node container
 
-| Node | Category | Initial (bytes) | Final (bytes) | Growth (bytes) | Bytes/hour | Bytes/block |
+| Node | Category | Initial (bytes) | Final (bytes) | Growth (bytes) | Bytes/hour | Estimated bytes/block |
 |---|---|---:|---:|---:|---:|---:|
 | boot | volume | 21,794,816 | 56,479,744 | 34,684,928 | 69,309,018.08 | 51,923.54 |
 | boot | logs | 1,003,556 | 3,065,046 | 2,061,490 | 4,119,295.52 | 3,086.06 |
@@ -59,7 +67,7 @@ measurement times. Observer `por/` measurements exclude only `shadow-status.json
 
 ## Growth per observer
 
-| Observer | Category | Initial (bytes) | Final (bytes) | Growth (bytes) | Bytes/hour | Bytes/block |
+| Observer | Category | Initial (bytes) | Final (bytes) | Growth (bytes) | Bytes/hour | Estimated bytes/block |
 |---|---|---:|---:|---:|---:|---:|
 | validator-1 | `por/` | 40,960 | 90,112 | 49,152 | 98,228.15 | 73.58 |
 | validator-1 | `runner.log` | 6,660 | 164,479 | 157,819 | 315,397.95 | 236.26 |
@@ -114,7 +122,7 @@ Node volumes were the largest category in all reported runs.
 ## Limits
 
 - No transactions were submitted, so a loaded cluster may grow differently.
-- This is one 30-minute run with the updated sampler; longer-term behavior was not measured.
+- The 30-minute run predates the block counter fix. Longer-term behavior was not measured.
 - No container log reached the 20 MB rotation size. At the measured validator log rate, filling three 20 MB log files would take roughly 9 hours from empty, assuming a constant rate.
 - `runner.log` is outside Docker's log limit and grew about 0.31 MB per hour per observer.
 - Supplementary node-volume folder snapshots cover a slightly wider interval than the sampler's measurements.

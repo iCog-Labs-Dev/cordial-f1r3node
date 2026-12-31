@@ -75,13 +75,33 @@ def window_hashes(start_ms, end_ms, start_height, node_url, fetch, sleep):
     return found
 
 
-def count_blocks(start_ms, end_ms, start_height, node_urls, fetch=fetch_json, sleep=time.sleep):
+def read_start_heights(report_dir, node_urls):
+    """Bind the numbered pre-window status files to the validators sampled."""
+    urls = (report_dir / "before.node-urls.txt").read_text().splitlines()
+    if [url.rstrip("/") for url in urls] != node_urls:
+        raise ValueError("validator URLs or order differ from the initial snapshot")
+
+    heights = {}
+    for index, url in enumerate(node_urls, start=1):
+        path = report_dir / f"before.node-{index}.status.json"
+        try:
+            status = json.loads(path.read_text())
+            height = status["lastFinalizedBlockNumber"]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise ValueError(f"{url}: cannot read initial status from {path.name}: {error}") from error
+        if type(height) is not int or height < 0:
+            raise ValueError(f"{url}: invalid initial lastFinalizedBlockNumber")
+        heights[url] = height
+    return heights
+
+
+def count_blocks(start_ms, end_ms, start_heights, fetch=fetch_json, sleep=time.sleep):
     """Count unique block hashes in the window across all the nodes.
 
     Every node must be read completely; otherwise the count could be too low.
     """
     found = set()
-    for node_url in node_urls:
+    for node_url, start_height in start_heights.items():
         try:
             found |= window_hashes(start_ms, end_ms, start_height, node_url, fetch, sleep)
         except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
@@ -100,10 +120,9 @@ def main(argv=None):
         end_ms = int((report_dir / "after.status-epoch-ms.txt").read_text())
         if end_ms < start_ms:
             raise ValueError("status snapshot clock moved backwards")
-        status = json.loads((report_dir / "before.status.json").read_text())
-        start_height = int(status["lastFinalizedBlockNumber"])
         node_urls = [url.rstrip("/") for url in arguments[1:]]
-        count = count_blocks(start_ms, end_ms, start_height, node_urls)
+        start_heights = read_start_heights(report_dir, node_urls)
+        count = count_blocks(start_ms, end_ms, start_heights)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"ERROR: produced block count unavailable: {error}", file=sys.stderr)
         print(json.dumps({RESULT_KEY: "unavailable", "error": str(error)}, indent=2))

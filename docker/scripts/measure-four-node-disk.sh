@@ -279,10 +279,18 @@ if [ "$#" -eq 0 ]; then
   exit 2
 fi
 record_time start
-# The height before sampling tells the block counter where to start looking.
-if ! curl -sf --max-time 30 "${1%/}/api/status" >"$report_dir/before.status.json"; then
-  : >"$report_dir/before.status.json"
-fi
+# Capture every validator before the window opens. A lagging validator can
+# produce a block below the other validators' starting heights.
+printf '%s\n' "$@" >"$report_dir/before.node-urls.txt"
+index=0
+for node_url do
+  index=$((index + 1))
+  status_file="$report_dir/before.node-$index.status.json"
+  if ! curl -sf --max-time 30 "${node_url%/}/api/status" >"$status_file"; then
+    # Keep the disk measurements, but invalidate any partial status response.
+    : >"$status_file"
+  fi
+done
 snapshot before
 if ! sleep "$interval"; then
   echo "ERROR: sampling interval sleep failed" >&2

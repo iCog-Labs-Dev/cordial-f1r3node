@@ -155,10 +155,17 @@ and after the last one in `before.status-epoch-ms.txt` and
 The finalized count uses the same snapshots. A block created in the window
 may still await finalization, while an earlier block may finalize during it.
 
-For each validator, the counter polls `/api/blocks/1` until the latest height
-contains a block newer than the window. It then reads through that height in
-bounded ranges. A failed request or missing height makes the production count
-and bytes per block unavailable.
+Before the window opens, the sampler saves each validator's `/api/status` in
+`before.node-1.status.json`, `before.node-2.status.json`, and so on, in the
+order recorded in `before.node-urls.txt`. The counter starts each search 20
+heights below that validator's own initial finalized height, bounded by genesis.
+This includes blocks produced by a lagging validator while it catches up.
+
+After the window closes, the counter polls each validator's `/api/blocks/1`
+until the latest height contains a block newer than the window. It then reads
+through that height in bounded ranges and deduplicates hashes across validators.
+A missing or invalid initial status, mismatched URL order, failed request, or
+missing height makes the production count and bytes per block unavailable.
 
 The default node URLs are `http://127.0.0.1:51403`, `52403`, `53403`, and
 `54403`. Set `CORDIAL_NODE_URLS` to a space-separated list to query others
