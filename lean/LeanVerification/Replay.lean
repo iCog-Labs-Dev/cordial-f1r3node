@@ -688,6 +688,50 @@ private def checkPrefixMonotonicity (tauRuns : List RunTauOrderEvent) : Except S
           go (r2 :: rest)
   go tauRuns
 
+private def checkForkObservation (label : String) (config : ReplayConfig)
+    (events : List TraceEvent) : Except String Unit := do
+  if label != "delayed_equivocation" && label != "visible_equivocation" then
+    return ()
+  let forks := events.filterMap fun
+    | .detectEquivocation ev => some ev
+    | _ => none
+  if forks.isEmpty then return ()
+  let mut dag := ReplayDag.empty
+  let mut runIndex := 0
+  for event in events do
+    match event with
+    | .insertBlock block =>
+        dag ← insertBlock config dag block
+    | .runTauOrder run =>
+        let leader ← match dag.findHash? run.latestLeaderHash with
+          | some block => pure block
+          | none => throw s!"missing required leader block {run.latestLeaderHash} for fork observation"
+        for fork in forks do
+          let branches := fork.conflictingBlockHashes.eraseDups
+          let mut observed : List String := []
+          for branch in branches do
+            match dag.findHash? branch with
+            | some block =>
+                if CMRef.checkObserves dag.blocklace dag.valid leader.formalId block.formalId then
+                  observed := observed ++ [branch]
+            | none => pure ()
+          if label == "delayed_equivocation" then
+            match runIndex with
+            | 0 =>
+                let included := branches.filter fun hash =>
+                  run.orderedBlockHashes.contains hash
+                if observed.length != 1 || !sameStringSet observed included then
+                  throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe exactly the included fork branch"
+            | 1 =>
+                if !sameStringSet observed branches then
+                  throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe both fork branches"
+            | _ => pure ()
+          else
+            if !sameStringSet observed branches then
+              throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe both fork branches"
+        runIndex := runIndex + 1
+    | _ => pure ()
+
 private def checkNewScenarioPresence (label : String) (events : List TraceEvent) : Except String Unit := do
   if label != "delayed_equivocation" && label != "visible_equivocation" then
     return ()
@@ -803,6 +847,7 @@ def replayChecked (label : String) (config : ReplayConfig) (events : List TraceE
       | _ => none
     checkPrefixMonotonicity tauRuns
   checkStaleLeader label config events
+  checkForkObservation label config events
   checkNewScenarioPresence label events
   let state ← replayEvents config events
   scenarioRequirements label state

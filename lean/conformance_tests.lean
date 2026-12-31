@@ -147,13 +147,43 @@ private def delayedNegativeTests (base : String) : IO Bool := do
         | .computeFinality finality => finality.decision == "finalized" && finality.blockHash == secondLeader
         | _ => false
       let copiedRunOne := copyRunOneOutputs <| replaceSecondTau events fun _ => firstTau
+      let missingSecondLeaderObservation := events.map fun event =>
+        match event with
+        | .insertBlock block =>
+            if block.blockHash == secondLeader then
+              .insertBlock { block with
+                parentHashes := block.parentHashes.filter fun hash => hash != branchB }
+            else event
+        | other => other
+      let firstLeader := firstTau.latestLeaderHash
+      let branchInsert := events.findSome? fun
+        | .insertBlock block =>
+            if block.blockHash == branchB then some (.insertBlock block) else none
+        | _ => none
+      let firstLeaderObservesBranchB := match branchInsert with
+        | none => events
+        | some branchEvent =>
+            let withoutBranch := events.filter fun event =>
+              match event with
+              | .insertBlock block => block.blockHash != branchB
+              | _ => true
+            withoutBranch.flatMap fun event =>
+              match event with
+              | .insertBlock block =>
+                  if block.blockHash == firstLeader then
+                    [branchEvent, .insertBlock { block with
+                      parentHashes := block.parentHashes ++ [branchB] }]
+                  else [event]
+              | other => [other]
       let mutations := [
         ("both-branches", bothBranches), ("rewritten-block", rewrittenBlock),
         ("truncated-run", truncated), ("missing-fork", missingFork),
         ("missing-finality", missingFinality), ("missing-ordering", missingOrdering),
         ("missing-output", missingOutput),
         ("missing-second-leader-finality", missingSecondLeaderFinality),
-        ("copied-run-one", copiedRunOne), ("stale-first-run", staleFirstRun)]
+        ("copied-run-one", copiedRunOne), ("stale-first-run", staleFirstRun),
+        ("second-leader-missing-observation", missingSecondLeaderObservation),
+        ("first-leader-observes-branch-b", firstLeaderObservesBranchB)]
       let mut changedOk := true
       for (name, mutated) in mutations do
         changedOk := (← changedEvents name events mutated) && changedOk
@@ -168,9 +198,37 @@ private def delayedNegativeTests (base : String) : IO Bool := do
         expectCheckedFailure "missing-output" "missing required" "delayed_equivocation" config missingOutput,
         expectCheckedFailure "missing-second-leader-finality" "missing required" "delayed_equivocation" config missingSecondLeaderFinality,
         expectCheckedFailure "copied-run-one" "stale leader" "delayed_equivocation" config copiedRunOne,
-        expectCheckedFailure "stale-first-run" "stale leader" "delayed_equivocation" config staleFirstRun
+        expectCheckedFailure "stale-first-run" "stale leader" "delayed_equivocation" config staleFirstRun,
+        expectCheckedFailure "second-leader-missing-observation" "fork observation" "delayed_equivocation" config missingSecondLeaderObservation,
+        expectCheckedFailure "first-leader-observes-branch-b" "fork observation" "delayed_equivocation" config firstLeaderObservesBranchB
       ].mapM id
       pure (results.all id)
+
+private def visibleObservationNegativeTests (base : String) : IO Bool := do
+  let loaded ← loadScenario base "visible_equivocation"
+  match loaded with
+  | .error reason =>
+      IO.println s!"[negative/visible-setup] FAIL: {reason}"
+      pure false
+  | .ok (config, events) =>
+    match replayChecked "visible_equivocation" config events with
+    | .error reason =>
+        IO.println s!"[negative/visible-baseline] FAIL: {reason}"
+        pure false
+    | .ok _ =>
+      IO.println "[negative/visible-baseline] accepted ✓"
+      let branchB := (events.findSome? fun
+        | .detectEquivocation fork => fork.conflictingBlockHashes[1]?
+        | _ => none).getD ""
+      let missingObservation := events.map fun event =>
+        match event with
+        | .insertBlock block =>
+            .insertBlock { block with
+              parentHashes := block.parentHashes.filter fun hash => hash != branchB }
+        | other => other
+      if !(← changedEvents "visible-missing-observation" events missingObservation) then
+        return false
+      expectCheckedFailure "visible-missing-observation" "fork observation" "visible_equivocation" config missingObservation
 
 private def parserTests (base : String) : IO Bool := do
   let schema ← readTraceFile s!"{base}/schema_all_events.json"
@@ -346,7 +404,8 @@ def main : IO Unit := do
   let guardOk ← tauGuardTests
   let tauOk ← tauReplayTests
   let delayedOk ← delayedNegativeTests base
-  if parserOk && negativeOk && guardOk && tauOk && delayedOk then
+  let visibleObservationOk ← visibleObservationNegativeTests base
+  if parserOk && negativeOk && guardOk && tauOk && delayedOk && visibleObservationOk then
     IO.println "\n✓ Parser and replay conformance tests passed"
   else
     IO.println "\n✗ Parser or replay conformance test failed"
