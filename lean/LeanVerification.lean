@@ -28,3 +28,4 @@ import LeanVerification.OrderingEquivocationWavelength3Examples
 import LeanVerification.Trace
 import LeanVerification.Replay
 import LeanVerification.SlashingReplay
+import LeanVerification.ReputationReplay

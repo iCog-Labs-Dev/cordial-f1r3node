@@ -328,6 +328,12 @@ fn fixtures() -> Vec<Value> {
         unknown,
         empty,
         case("rank_out_of_range", &[max, 1], &[(1, 3, 1), (2, 3, 1)]),
+        // Two half units must contribute one, even though each would floor to zero.
+        case(
+            "sum_before_division",
+            &[1, 1, 0, 10],
+            &[(1, 4, 0), (2, 4, 0), (3, 4, 1000)],
+        ),
         case("zero_contribution", &[0, 300], &[(1, 2, 500)]),
         case("zero_weight", &[0], &[]),
         case("duplicate", &[1, 2], &[(1, 2, 1), (1, 2, 2)]),
