@@ -18,6 +18,8 @@ on:
       - "scripts/trace_replay_benchmark.sh"
       - "scripts/slashing_conformance.sh"
       - "scripts/tests/test_slashing_replay.py"
+      - "scripts/reputation_conformance.sh"
+      - "scripts/tests/test_reputation_replay.py"
       - ".github/workflows/lean.yml"
   pull_request:
     branches: ["lean-q1", "dev", "master"]
@@ -36,6 +38,8 @@ on:
       - "scripts/trace_replay_benchmark.sh"
       - "scripts/slashing_conformance.sh"
       - "scripts/tests/test_slashing_replay.py"
+      - "scripts/reputation_conformance.sh"
+      - "scripts/tests/test_reputation_replay.py"
       - ".github/workflows/lean.yml"
     types: [opened, synchronize, reopened]
 
@@ -119,6 +123,9 @@ jobs:
 
       - name: Replay production PoR slashing fixtures
         run: bash scripts/slashing_conformance.sh
+
+      - name: Replay production PoR reputation stages and reject mutations
+        run: bash scripts/reputation_conformance.sh
 
       - name: Reject actual weakened Rust threshold
         run: bash scripts/quorum_threshold_mutation_test.sh

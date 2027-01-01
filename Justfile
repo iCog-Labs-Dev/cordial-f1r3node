@@ -56,6 +56,9 @@ ci:
 slashing-conformance:
     bash scripts/slashing_conformance.sh
 
+reputation-conformance:
+    bash scripts/reputation_conformance.sh
+
 lean-build:
     cd lean && lake build
 
