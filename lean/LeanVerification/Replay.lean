@@ -667,6 +667,173 @@ private def scenarioRequirements (label : String) (state : ReplayState) : Except
         throw "low-stake scenario did not demonstrate weighted rejection"
   | _ => pure ()
 
+private def checkForkExclusion (events : List TraceEvent) : Except String Unit := do
+  let forks := events.filterMap fun
+    | .detectEquivocation ev => some ev
+    | _ => none
+  let tauRuns := events.filterMap fun
+    | .runTauOrder ev => some ev
+    | _ => none
+  for fork in forks do
+    let branches := fork.conflictingBlockHashes.eraseDups
+    for run in tauRuns do
+      let present := branches.filter (fun h => run.orderedBlockHashes.contains h)
+      if present.length >= 2 then
+        throw s!"fork violation: run_tau_order at wave {run.wave} contains conflicting hashes {present} for equivocator {fork.equivocator}"
+
+private def checkPrefixMonotonicity (tauRuns : List RunTauOrderEvent) : Except String Unit := do
+  let rec go : List RunTauOrderEvent → Except String Unit
+    | [] | [_] => pure ()
+    | r1 :: r2 :: rest =>
+        if !(r1.orderedBlockHashes.isPrefixOf r2.orderedBlockHashes) then
+          throw s!"prefix violation: run_tau_order at wave {r2.wave} does not extend wave {r1.wave} as a prefix"
+        else
+          go (r2 :: rest)
+  go tauRuns
+
+private def checkScenarioLeaders (label : String) (config : ReplayConfig)
+    (events : List TraceEvent) : Except String Unit := do
+  if label != "delayed_equivocation" && label != "visible_equivocation" then
+    return ()
+  let forks := events.filterMap fun
+    | .detectEquivocation ev => some ev
+    | _ => none
+  let mut dag := ReplayDag.empty
+  let mut runIndex := 0
+  for event in events do
+    match event with
+    | .insertBlock block =>
+        dag ← dag.insertBlock config.nodeIndex? config.wavelength block
+    | .runTauOrder run =>
+        let maxWave := dag.blocks.foldl
+          (fun acc b => Nat.max acc (waveOfRound b.round config.wavelength)) 0
+        let key := fun id => (dag.findFormal? id).map ReplayedBlock.rustHash |>.getD ""
+        let (some latestId, epochs) ← CMRef.computeTauPlan config.bonds config.validatorSet
+          dag.blocklace dag.valid config.wavelength config.leader dag.domain key maxWave
+          | throw "Lean found no finalized leader for tau"
+        let latest ← match dag.findFormal? latestId with
+          | some block => pure block
+          | none => throw "stale leader: CMRef tau returned an unknown leader"
+        if latest.rustHash != run.latestLeaderHash then
+          throw s!"stale leader: run_tau_order reported {run.latestLeaderHash}, expected {latest.rustHash} at wave {maxWave}"
+        for fork in forks do
+          let branches := fork.conflictingBlockHashes.eraseDups
+          let observes := fun (leader : BlockId) (hash : String) =>
+            match dag.findHash? hash with
+            | some block => CMRef.checkObserves dag.blocklace dag.valid leader block.formalId
+            | none => false
+          if label == "visible_equivocation" then
+            -- Earlier leaders can contribute blocks to the same flattened τ output.
+            for epoch in epochs do
+              if !epoch.blocks.isEmpty && !branches.all (observes epoch.leader) then
+                throw s!"missing required fork observation: emitting leader {key epoch.leader} must observe both fork branches"
+          else if runIndex == 0 then
+            let observed := branches.filter (observes latestId)
+            let included := branches.filter run.orderedBlockHashes.contains
+            if observed.length != 1 || !sameStringSet observed included then
+              throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe exactly the included fork branch"
+          else if !branches.all (observes latestId) then
+            throw s!"missing required fork observation: wave {run.wave} leader {run.latestLeaderHash} must observe both fork branches"
+        runIndex := runIndex + 1
+    | _ => pure ()
+
+private def checkNewScenarioPresence (label : String) (events : List TraceEvent) : Except String Unit := do
+  if label != "delayed_equivocation" && label != "visible_equivocation" then
+    return ()
+  let forks := events.filterMap fun
+    | .detectEquivocation ev => some ev
+    | _ => none
+  let tauRuns := events.filterMap fun
+    | .runTauOrder ev => some ev
+    | _ => none
+  if forks.isEmpty then
+    throw "missing required detect_equivocation event"
+  let hasFinalized := events.any fun
+    | .computeFinality ev => ev.decision == "finalized"
+    | _ => false
+  if !hasFinalized then
+    throw "missing required finalized compute_finality decision"
+  if !(tauRuns.any fun r => !r.orderedBlockHashes.isEmpty) then
+    throw "missing required non-empty run_tau_order"
+  let hasEmit := events.any fun
+    | .emitOutput _ => true
+    | _ => false
+  if !hasEmit then
+    throw "missing required emit_output event"
+  let mut finalizedLeaders : List (Nat × String) := []
+  for event in events do
+    match event with
+    | .computeFinality ev =>
+        if ev.decision == "finalized" then
+          finalizedLeaders := (ev.wave, ev.blockHash) :: finalizedLeaders
+    | .runTauOrder ev =>
+        if !finalizedLeaders.contains (ev.wave, ev.latestLeaderHash) then
+          throw s!"missing required earlier finalized compute_finality for run_tau_order leader {ev.latestLeaderHash} at wave {ev.wave}"
+    | _ => pure ()
+  if label == "delayed_equivocation" then
+    match tauRuns with
+    | [r1, r2] =>
+        if r1.latestLeaderHash == r2.latestLeaderHash then
+          throw "missing required distinct leaders across delayed_equivocation tau runs"
+        if !(r2.orderedBlockHashes.length > r1.orderedBlockHashes.length) then
+          throw "missing required strictly longer second tau run in delayed_equivocation"
+        for fork in forks do
+          let branches := fork.conflictingBlockHashes.eraseDups
+          let inRun1 := branches.filter (fun h => r1.orderedBlockHashes.contains h)
+          let inRun2 := branches.filter (fun h => r2.orderedBlockHashes.contains h)
+          if !(inRun1.length == 1 && inRun2 == inRun1) then
+            throw "missing required single consistent fork branch across delayed_equivocation runs"
+          let mut inserted : List String := []
+          let mut runIndex := 0
+          for event in events do
+            match event with
+            | .insertBlock block => inserted := block.blockHash :: inserted
+            | .runTauOrder _ =>
+                let visibleBranches := branches.filter inserted.contains
+                if runIndex == 0 && visibleBranches.length != 1 then
+                  throw "missing required delayed fork discovery: exactly one branch must be inserted before the first tau run"
+                if runIndex == 1 && visibleBranches.length != 2 then
+                  throw "missing required delayed fork discovery: both branches must be inserted before the second tau run"
+                runIndex := runIndex + 1
+            | _ => pure ()
+    | _ =>
+        throw "missing required two run_tau_order events for delayed_equivocation"
+  else if label == "visible_equivocation" then
+    for fork in forks do
+      let branches := fork.conflictingBlockHashes.eraseDups
+      if branches.length != 2 then
+        throw "missing required exactly two fork branches in visible_equivocation"
+      let mut inserted : List String := []
+      let mut sawRun := false
+      for event in events do
+        match event with
+        | .insertBlock block => inserted := block.blockHash :: inserted
+        | .runTauOrder run =>
+            if !sawRun then
+              if !(branches.all inserted.contains) then
+                throw "missing required full fork visibility before visible_equivocation tau run"
+              if run.orderedBlockHashes.length != 10 then
+                throw "missing required ten unrelated ordered blocks in visible_equivocation"
+              sawRun := true
+        | _ => pure ()
+      for run in tauRuns do
+        if branches.any (fun h => run.orderedBlockHashes.contains h) then
+          throw "missing required exclusion of fork branches in visible_equivocation"
+
+def replayChecked (label : String) (config : ReplayConfig) (events : List TraceEvent) :
+    Except String ReplayState := do
+  checkForkExclusion events
+  if label == "delayed_equivocation" then
+    let tauRuns := events.filterMap fun
+      | .runTauOrder ev => some ev
+      | _ => none
+    checkPrefixMonotonicity tauRuns
+  checkScenarioLeaders label config events
+  checkNewScenarioPresence label events
+  let state ← replayEvents config events
+  scenarioRequirements label state
+  pure state
+
 def replayFile (tracePath configPath label : String) : IO Bool := do
   let configResult ← readReplayConfig configPath
   let traceResult ← readTraceFile tracePath
@@ -678,22 +845,17 @@ def replayFile (tracePath configPath label : String) : IO Bool := do
       IO.println s!"[{label}] MISMATCH ✗\n  parse: {reason}"
       pure false
   | .ok config, .ok events =>
-      match replayEvents config events with
+      match replayChecked label config events with
       | .ok state =>
-          match scenarioRequirements label state with
-          | .ok _ =>
-              IO.println s!"[{label}] CONFORMANT ✓\n  events: {events.length}\n  finality checks: {state.finalityChecks}\n  equivocation checks: {state.equivocationChecks}\n  tau checks: {state.tauChecks}\n  output checks: {state.outputChecks}"
-              pure true
-          | .error reason =>
-              IO.println s!"[{label}] MISMATCH ✗\n  incomplete scenario: {reason}"
-              pure false
+          IO.println s!"[{label}] CONFORMANT ✓\n  events: {events.length}\n  finality checks: {state.finalityChecks}\n  equivocation checks: {state.equivocationChecks}\n  tau checks: {state.tauChecks}\n  output checks: {state.outputChecks}"
+          pure true
       | .error reason =>
           IO.println s!"[{label}] MISMATCH ✗\n  {reason}"
           pure false
 
 def main : IO Unit := do
   let base := "../lean/traces"
-  let scenarios := ["normal", "equivocation", "low_stake"]
+  let scenarios := ["normal", "equivocation", "low_stake", "delayed_equivocation", "visible_equivocation"]
   let results ← scenarios.mapM fun label =>
     replayFile s!"{base}/{label}.json" s!"{base}/{label}.weights.json" label
   if results.all id then IO.println "\n✓ All fixtures CONFORMANT"

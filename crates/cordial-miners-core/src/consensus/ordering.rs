@@ -160,10 +160,16 @@ pub fn approved_blocks_for_leader(blocklace: &Blocklace, leader: &BlockIdentity)
         return HashSet::new();
     }
 
+    let ids = blocklace.dom();
+    #[cfg(feature = "trace")]
+    let ids = {
+        let mut ids: Vec<_> = ids.into_iter().collect();
+        ids.sort();
+        ids
+    };
+
     let mut memo = ApprovalMemo::default();
-    blocklace
-        .dom()
-        .into_iter()
+    ids.into_iter()
         .filter_map(|id| blocklace.get(id))
         .filter(|block| approves_with_memo(blocklace, leader, &block.identity, &mut memo))
         .collect()
