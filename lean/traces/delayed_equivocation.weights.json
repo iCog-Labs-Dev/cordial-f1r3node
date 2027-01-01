@@ -1,0 +1,57 @@
+{
+  "hash_algorithm": "fnv1a64-v1",
+  "weight_table_hash": "1d25c60aa39c4055",
+  "wavelength": 3,
+  "validators": [
+    {
+      "node_id": "01",
+      "weight": 100
+    },
+    {
+      "node_id": "02",
+      "weight": 100
+    },
+    {
+      "node_id": "03",
+      "weight": 100
+    },
+    {
+      "node_id": "04",
+      "weight": 100
+    }
+  ],
+  "leaders": [
+    {
+      "wave": 0,
+      "node_id": "01"
+    },
+    {
+      "wave": 1,
+      "node_id": "02"
+    },
+    {
+      "wave": 2,
+      "node_id": "03"
+    },
+    {
+      "wave": 3,
+      "node_id": "04"
+    },
+    {
+      "wave": 4,
+      "node_id": "01"
+    },
+    {
+      "wave": 5,
+      "node_id": "02"
+    },
+    {
+      "wave": 6,
+      "node_id": "03"
+    },
+    {
+      "wave": 7,
+      "node_id": "04"
+    }
+  ]
+}

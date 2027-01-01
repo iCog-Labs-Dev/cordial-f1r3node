@@ -6,8 +6,7 @@ Replay checks the complete formal order before comparing Rust hashes.
 [`ReplayDag.checkedTau_safe`](../../lean/LeanVerification/Replay.lean#L421)
 derives topological order and fork freedom via `tauRef`. A green run covers
 the captured executions. See [05b](05b-proof-to-test-mapping.md#ordering-and-output)
-for the shared inputs, no-leader case, separate growth assumptions and
-missing multi-wave Rust coverage.
+for the shared inputs, no-leader case, and separate growth assumptions.
 
 Cargo resolves path dependencies across the workspace even when testing
 only `cordial-miners-core`. Place [F1R3FLY-io/f1r3node-rust](https://github.com/F1R3FLY-io/f1r3node-rust/tree/525f8e8b5419bac7b36a354c2325ef61ed73201f)
@@ -39,11 +38,13 @@ The fixture diff and `just slashing-conformance` are separate checks in CI.
 ## Trace generation and determinism
 
 `generate_all_fixtures` truncates each destination, executes the actual Rust
-consensus functions, and writes `lean/traces/{normal,equivocation,low_stake}.json`
-plus their weight/leader sidecars. It immediately performs the same executions
-a second time and compares all six files byte-for-byte. Set-valued fields are
-sorted before serialization; ids and prefix hashes are deterministic; no wall
-clock value is part of the semantic trace.
+consensus functions, and writes five scenario traces (`normal`,
+`equivocation`, `low_stake`, `delayed_equivocation`, and
+`visible_equivocation`) plus their weight/leader sidecars. It immediately
+performs the same executions a second time and compares all ten files
+byte-for-byte. Set-valued fields are sorted before serialization; ids and
+prefix hashes are deterministic; no wall clock value is part of the semantic
+trace.
 
 Both canonical and mutation generators enable `CORDIAL_TRACE_STRICT=1`.
 Serialization/open/write/flush failures abort capture immediately; event-count
@@ -77,10 +78,17 @@ The positive runner prints counts such as:
   output checks: 1
 ```
 
-The expected outcomes are `CONFORMANT` for normal, equivocation, and
-low-stake. Low-stake is a positive conformance fixture whose expected weighted
-decision is `not_finalized`; accepting a trace does not mean every candidate
-was finalized.
+The expected outcomes are `CONFORMANT` for all five fixtures. Low-stake is a
+positive conformance fixture whose expected weighted decision is
+`not_finalized`; accepting a trace does not mean every candidate was finalized.
+
+`equivocation.json` keeps the original detection and safe-finality coverage.
+`delayed_equivocation.json` has τ runs at waves 1 and 2: branch A is ordered in
+the first run, branch B arrives afterward, and the second run preserves the
+first output as a prefix while excluding B. `visible_equivocation.json` inserts
+both fork branches before its τ run, excludes both, and emits ten other
+ordered blocks. Replay checks the delayed branch timing, prefix growth, and
+the visible fixture's output count.
 
 ## Negative and mutation gates
 
@@ -99,7 +107,9 @@ the following inputs.
 The [Lean regression tests](../../lean/conformance_tests.lean) also replay a
 synthetic two-epoch chain and check both output prefixes. They inject
 duplicate and child-first formal IDs directly into `checkTauResult`, test
-empty `tauRef` output and check that the guard preserves a plan error.
+empty `tauRef` output and check that the guard preserves a plan error. Delayed
+equivocation negatives reject both fork branches in output, a rewritten earlier
+block, and a missing output event.
 
 The Rust mutation gate is separate. The private rustc configuration
 `cordial_trace_threshold_mutation` compiles the Rust quorum predicate as
