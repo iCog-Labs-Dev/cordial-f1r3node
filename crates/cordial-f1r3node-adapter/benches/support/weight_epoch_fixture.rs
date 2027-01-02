@@ -111,6 +111,8 @@ pub fn config() -> PorConfig {
     PorConfig::new(INITIAL_REPUTATION, MINIMUM_RATING)
 }
 
+// This shared module is compiled by tests, but only the benchmark uses this metadata.
+#[allow(dead_code)]
 pub fn manifest_configuration(specs: &[Spec]) -> serde_json::Value {
     serde_json::json!({
         "wavelength": WAVELENGTH,
