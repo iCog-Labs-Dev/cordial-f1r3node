@@ -40,7 +40,6 @@ fn snapshot(list: &ReputationList) -> Value {
 
 fn category(error: &PorError) -> &'static str {
     match error {
-        PorError::InvalidConfiguration(_) => "invalid_configuration",
         PorError::InvalidRatingRound => "invalid_rating_round",
         PorError::DuplicateRating => "duplicate_rating",
         PorError::SelfRating => "self_rating",
@@ -54,13 +53,12 @@ fn category(error: &PorError) -> &'static str {
         PorError::MissingPreviousReputation => "missing_previous_reputation",
         PorError::MissingContributionEntry => "missing_contribution_entry",
         PorError::ClampOverflow => "clamp_overflow",
-        PorError::InvalidPenaltyEvents(_) => "invalid_penalty_events",
         PorError::EmptyAuthorizedValidatorSet => "empty_authorized_validator_set",
         PorError::MissingAuthorizedValidatorReputation(_) => {
             "missing_authorized_validator_reputation"
         }
         PorError::ZeroAuthorizedValidatorWeight => "zero_authorized_validator_weight",
-        other => panic!("unexpected rejection: {other:?}"),
+        other => support::slashing_category(other),
     }
 }
 
@@ -301,7 +299,10 @@ fn fixtures() -> Vec<Value> {
     empty.authorized.clear();
 
     let max = u64::MAX;
+    let mut slash_overflow = case("arithmetic_overflow", &[max; 4], &[]);
+    slash_overflow.events.equivocations = vec![penalty_at(1, 0, 1), penalty_at(2, 0, 1)];
     let mut cases = vec![
+        slash_overflow,
         case("normalization_overflow", &[1, 2], &[(1, 3, 0), (2, 3, max)]),
         case("sum_overflow", &[max, max], &[(1, 3, 1), (2, 3, 1)]),
         case("clamp_overflow", &[max, max], &[(1, 2, 1)]),

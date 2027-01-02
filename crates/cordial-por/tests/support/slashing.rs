@@ -13,6 +13,15 @@ use cordial_por::{
 use k256::ecdsa::SigningKey;
 use std::{collections::HashSet, sync::OnceLock};
 
+pub fn slashing_category(error: &PorError) -> &'static str {
+    match error {
+        PorError::InvalidConfiguration(_) => "invalid_configuration",
+        PorError::InvalidPenaltyEvents(_) => "invalid_penalty_events",
+        PorError::SlashOverflow | PorError::InactivityDecayOverflow => "arithmetic_overflow",
+        other => panic!("unmapped conformance error: {other:?}"),
+    }
+}
+
 fn keys() -> &'static Vec<(NodeId, [u8; 32])> {
     static KEYS: OnceLock<Vec<(NodeId, [u8; 32])>> = OnceLock::new();
     KEYS.get_or_init(|| {

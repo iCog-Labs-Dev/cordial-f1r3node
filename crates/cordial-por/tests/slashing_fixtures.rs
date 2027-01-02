@@ -6,16 +6,7 @@ mod support;
 use cordial_por::*;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use support::{node, penalty_at};
-
-fn category(error: &PorError) -> &'static str {
-    match error {
-        PorError::InvalidConfiguration(_) => "invalid_configuration",
-        PorError::InvalidPenaltyEvents(_) => "invalid_penalty_events",
-        PorError::SlashOverflow | PorError::InactivityDecayOverflow => "arithmetic_overflow",
-        other => panic!("unmapped conformance error: {other:?}"),
-    }
-}
+use support::{node, penalty_at, slashing_category as category};
 
 fn entries(list: &ReputationList) -> Value {
     json!({"round": list.round, "entries": list.entries.iter().map(|e| {
