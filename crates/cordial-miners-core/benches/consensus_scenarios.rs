@@ -481,27 +481,38 @@ fn scenario_fixture(
     }
 }
 
+struct ScenarioOrderingSettings<'a> {
+    group_id: &'a str,
+    label: &'a str,
+    parameter: &'a str,
+    fixture_parameters: serde_json::Value,
+    measurement_settings: MeasurementSettings,
+}
+
 fn bench_scenario_ordering<B, F>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     fixture: &OnceCell<OrderingScenarioFixture>,
-    group_id: &str,
-    label: &str,
-    parameter: &str,
-    fixture_parameters: serde_json::Value,
-    settings: MeasurementSettings,
+    workload: ScenarioOrderingSettings<'_>,
     build: B,
     leader_selection: F,
 ) where
     B: Fn() -> OrderingScenarioFixture,
     F: Fn(u64) -> Option<NodeId> + Copy,
 {
+    let ScenarioOrderingSettings {
+        group_id,
+        label,
+        parameter,
+        fixture_parameters,
+        measurement_settings,
+    } = workload;
     record_workload(
         group_id,
         &format!("{label}_uncached"),
         parameter,
         fixture_parameters.clone(),
         "Iter",
-        settings,
+        measurement_settings,
     );
     group.bench_function(
         BenchmarkId::new(format!("{label}_uncached"), parameter),
@@ -519,7 +530,7 @@ fn bench_scenario_ordering<B, F>(
         parameter,
         fixture_parameters.clone(),
         "Iter",
-        settings,
+        measurement_settings,
     );
     group.bench_function(BenchmarkId::new(format!("{label}_warm"), parameter), |b| {
         let fixture = fixture.get_or_init(&build);
@@ -543,7 +554,7 @@ fn bench_scenario_ordering<B, F>(
         parameter,
         fixture_parameters,
         &format!("{batch_size:?}"),
-        settings,
+        measurement_settings,
     );
     group.bench_function(BenchmarkId::new(format!("{label}_cold"), parameter), |b| {
         let fixture = fixture.get_or_init(&build);
@@ -591,19 +602,21 @@ fn bench_consensus_matrix(c: &mut Criterion) {
                 bench_scenario_ordering(
                     &mut group,
                     &fixture,
-                    group_id,
-                    &label,
-                    &parameter,
-                    serde_json::json!({
-                        "scenario": scenario,
-                        "validators": validators,
-                        "distribution": distribution_name(distribution),
-                        "rounds": 3,
-                        "payload_bytes": 256,
-                        "wavelength": 3,
-                        "leader_selection": "rotating",
-                    }),
-                    settings,
+                    ScenarioOrderingSettings {
+                        group_id,
+                        label: &label,
+                        parameter: &parameter,
+                        fixture_parameters: serde_json::json!({
+                            "scenario": scenario,
+                            "validators": validators,
+                            "distribution": distribution_name(distribution),
+                            "rounds": 3,
+                            "payload_bytes": 256,
+                            "wavelength": 3,
+                            "leader_selection": "rotating",
+                        }),
+                        measurement_settings: settings,
+                    },
                     || scenario_fixture(scenario, validators, distribution),
                     leader,
                 );
@@ -619,19 +632,21 @@ fn bench_consensus_matrix(c: &mut Criterion) {
             bench_scenario_ordering(
                 &mut group,
                 &fixture,
-                group_id,
-                scenario,
-                &parameter,
-                serde_json::json!({
-                    "scenario": scenario,
-                    "validators": validators,
-                    "distribution": "uniform",
-                    "rounds": 3,
-                    "payload_bytes": 256,
-                    "wavelength": 3,
-                    "leader_selection": "rotating",
-                }),
-                settings,
+                ScenarioOrderingSettings {
+                    group_id,
+                    label: scenario,
+                    parameter: &parameter,
+                    fixture_parameters: serde_json::json!({
+                        "scenario": scenario,
+                        "validators": validators,
+                        "distribution": "uniform",
+                        "rounds": 3,
+                        "payload_bytes": 256,
+                        "wavelength": 3,
+                        "leader_selection": "rotating",
+                    }),
+                    measurement_settings: settings,
+                },
                 || scenario_fixture(scenario, validators, Distribution::Uniform),
                 leader,
             );
