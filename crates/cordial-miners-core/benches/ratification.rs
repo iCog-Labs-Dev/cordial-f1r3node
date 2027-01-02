@@ -315,19 +315,29 @@ fn configure_group(
     )
 }
 
+struct RatificationWorkloadSettings<'a> {
+    group_id: &'a str,
+    label: &'a str,
+    spec: FixtureSpec,
+    measurement_settings: MeasurementSettings,
+}
+
 fn bench_fixture_warm_cold<F, G>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     fixture: &OnceCell<Fixture>,
-    group_id: &str,
-    label: &str,
-    spec: FixtureSpec,
-    settings: MeasurementSettings,
+    workload: RatificationWorkloadSettings<'_>,
     warm: F,
     cold: G,
 ) where
     F: Fn(&Fixture),
     G: Fn(&Blocklace, &Fixture),
 {
+    let RatificationWorkloadSettings {
+        group_id,
+        label,
+        spec,
+        measurement_settings,
+    } = workload;
     let FixtureSpec {
         validators,
         waves,
@@ -355,7 +365,7 @@ fn bench_fixture_warm_cold<F, G>(
         &warm_value,
         fixture_parameters.clone(),
         "Iter",
-        settings,
+        measurement_settings,
     );
     group.bench_function(
         BenchmarkId::new(label, format!("v{validators}_warm")),
@@ -373,7 +383,7 @@ fn bench_fixture_warm_cold<F, G>(
             &cold_value,
             fixture_parameters,
             &format!("{batch_size:?}"),
-            settings,
+            measurement_settings,
         );
         group.bench_function(
             BenchmarkId::new(label, format!("v{validators}_cold")),
@@ -392,16 +402,19 @@ fn bench_fixture_warm_cold<F, G>(
 fn bench_equiv_warm_cold<F, G>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     fixture: &OnceCell<EquivFixture>,
-    group_id: &str,
-    label: &str,
-    spec: FixtureSpec,
-    settings: MeasurementSettings,
+    workload: RatificationWorkloadSettings<'_>,
     warm: F,
     cold: G,
 ) where
     F: Fn(&EquivFixture),
     G: Fn(&Blocklace, &EquivFixture),
 {
+    let RatificationWorkloadSettings {
+        group_id,
+        label,
+        spec,
+        measurement_settings,
+    } = workload;
     let FixtureSpec {
         validators,
         waves,
@@ -428,7 +441,7 @@ fn bench_equiv_warm_cold<F, G>(
         &warm_value,
         fixture_parameters.clone(),
         "Iter",
-        settings,
+        measurement_settings,
     );
     group.bench_function(
         BenchmarkId::new(label, format!("v{validators}_warm")),
@@ -446,7 +459,7 @@ fn bench_equiv_warm_cold<F, G>(
             &cold_value,
             fixture_parameters,
             &format!("{batch_size:?}"),
-            settings,
+            measurement_settings,
         );
         group.bench_function(
             BenchmarkId::new(label, format!("v{validators}_cold")),
@@ -483,10 +496,12 @@ fn bench_approval(c: &mut Criterion) {
             bench_fixture_warm_cold(
                 &mut group,
                 &fixture,
-                group_id,
-                &observed_label,
-                spec,
-                settings,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &observed_label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(approves(
                         &fixture.dag,
@@ -506,10 +521,12 @@ fn bench_approval(c: &mut Criterion) {
             bench_fixture_warm_cold(
                 &mut group,
                 &fixture,
-                group_id,
-                &unobserved_label,
-                spec,
-                settings,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &unobserved_label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(approves(
                         &fixture.dag,
@@ -529,10 +546,12 @@ fn bench_approval(c: &mut Criterion) {
             bench_fixture_warm_cold(
                 &mut group,
                 &fixture,
-                group_id,
-                &approving_label,
-                spec,
-                settings,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &approving_label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(approving_blocks(&fixture.dag, &fixture.leader.identity));
                 },
@@ -546,10 +565,12 @@ fn bench_approval(c: &mut Criterion) {
             bench_equiv_warm_cold(
                 &mut group,
                 &equiv_fixture,
-                group_id,
-                &equiv_label,
-                spec,
-                settings,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &equiv_label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(approves(
                         &fixture.dag,
@@ -582,10 +603,12 @@ fn bench_approval(c: &mut Criterion) {
                 bench_fixture_warm_cold(
                     &mut group,
                     &fixture,
-                    group_id,
-                    &label,
-                    spec,
-                    settings,
+                    RatificationWorkloadSettings {
+                        group_id,
+                        label: &label,
+                        spec,
+                        measurement_settings: settings,
+                    },
                     |fixture| {
                         black_box(weighted_approving_creators(
                             &fixture.dag,
@@ -632,10 +655,12 @@ fn bench_ratification(c: &mut Criterion) {
                 bench_fixture_warm_cold(
                     &mut group,
                     &fixture,
-                    group_id,
-                    &label,
-                    spec,
-                    settings,
+                    RatificationWorkloadSettings {
+                        group_id,
+                        label: &label,
+                        spec,
+                        measurement_settings: settings,
+                    },
                     |fixture| {
                         let ratifier = if round {
                             &fixture.round2
@@ -688,10 +713,12 @@ fn bench_ratification(c: &mut Criterion) {
                     bench_fixture_warm_cold(
                         &mut group,
                         &fixture,
-                        group_id,
-                        &label,
-                        spec,
-                        settings,
+                        RatificationWorkloadSettings {
+                            group_id,
+                            label: &label,
+                            spec,
+                            measurement_settings: settings,
+                        },
                         |fixture| {
                             let ratifier = if round {
                                 &fixture.round2
@@ -726,10 +753,12 @@ fn bench_ratification(c: &mut Criterion) {
                     bench_fixture_warm_cold(
                         &mut group,
                         &fixture,
-                        group_id,
-                        &cert_label,
-                        spec,
-                        settings,
+                        RatificationWorkloadSettings {
+                            group_id,
+                            label: &cert_label,
+                            spec,
+                            measurement_settings: settings,
+                        },
                         |fixture| {
                             let ratifier = if round {
                                 &fixture.round2
@@ -786,10 +815,12 @@ fn bench_super_ratification(c: &mut Criterion) {
             bench_fixture_warm_cold(
                 &mut group,
                 &fixture,
-                group_id,
-                &label,
-                spec,
-                settings,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(super_ratifies(
                         &fixture.dag,
@@ -830,10 +861,12 @@ fn bench_super_ratification(c: &mut Criterion) {
                 bench_fixture_warm_cold(
                     &mut group,
                     &fixture,
-                    group_id,
-                    &label,
-                    spec,
-                    settings,
+                    RatificationWorkloadSettings {
+                        group_id,
+                        label: &label,
+                        spec,
+                        measurement_settings: settings,
+                    },
                     |fixture| {
                         black_box(weighted_super_ratifies(
                             &fixture.dag,
@@ -858,10 +891,12 @@ fn bench_super_ratification(c: &mut Criterion) {
                 bench_fixture_warm_cold(
                     &mut group,
                     &fixture,
-                    group_id,
-                    &cert_label,
-                    spec,
-                    settings,
+                    RatificationWorkloadSettings {
+                        group_id,
+                        label: &cert_label,
+                        spec,
+                        measurement_settings: settings,
+                    },
                     |fixture| {
                         black_box(weighted_super_ratifies_certificate(
                             &fixture.dag,
