@@ -20,11 +20,60 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+#[derive(Clone, Copy)]
+struct MeasurementSettings {
+    sample_size: usize,
+    warm_up_time: Option<Duration>,
+    measurement_time: Duration,
+}
+
+fn measurement_settings(validators: usize) -> MeasurementSettings {
+    let routine = !support::large();
+    let heavy = validators > 10;
+    MeasurementSettings {
+        sample_size: if routine || heavy { 10 } else { 20 },
+        warm_up_time: routine.then_some(Duration::from_millis(250)),
+        measurement_time: if routine {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_secs(2)
+        },
+    }
+}
+
+fn record_workload(
+    group_id: &str,
+    function_id: &str,
+    value_str: &str,
+    fixture: serde_json::Value,
+    batching: &str,
+    settings: MeasurementSettings,
+) {
+    cordial_miners_core::bench_support::record_workload_configuration(
+        group_id,
+        function_id,
+        Some(value_str),
+        fixture,
+        Some(settings.sample_size),
+        settings.warm_up_time,
+        Some(settings.measurement_time),
+        batching,
+    );
+}
+
 fn bench_scenarios(c: &mut Criterion) {
-    let mut group = c.benchmark_group("consensus_scenarios");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
-    for rounds in support::sizes(&[3, 9], &[3, 9, 30]) {
+    let round_counts = support::sizes(&[3, 9], &[3, 9, 30]);
+    let group_id = "consensus_scenarios";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"round_counts": round_counts, "validators": 4}),
+        Some(20),
+        None,
+        Some(Duration::from_secs(2)),
+    );
+    for rounds in round_counts {
         for scenario in [
             "sparse",
             "missing_leader",
@@ -93,6 +142,28 @@ fn bench_scenarios(c: &mut Criterion) {
                 weighted_tau_with_cache(&dag, 3, &bonds, 0, leader, &mut cache).expect("cached"),
                 expected
             );
+            record_workload(
+                group_id,
+                scenario,
+                &rounds.to_string(),
+                serde_json::json!({
+                    "fixture": "consensus_scenario",
+                    "scenario": scenario,
+                    "rounds": rounds,
+                    "validators": 4,
+                    "block_count": dag.dom().len(),
+                    "payload_bytes": 256,
+                    "bond_distribution": "uniform",
+                    "leader": 0,
+                    "wavelength": 3,
+                }),
+                "Iter",
+                MeasurementSettings {
+                    sample_size: 20,
+                    warm_up_time: None,
+                    measurement_time: Duration::from_secs(2),
+                },
+            );
             group.bench_function(BenchmarkId::new(scenario, rounds), |b| {
                 b.iter(|| weighted_tau(&dag, 3, &bonds, leader).expect("ordering"));
             });
@@ -110,16 +181,22 @@ fn distribution_name(distribution: Distribution) -> &'static str {
     }
 }
 
-fn configure_group(group: &mut BenchmarkGroup<'_, WallTime>, validators: usize) {
-    let routine = !support::large();
-    let heavy = validators > 10;
-    group.sample_size(if routine || heavy { 10 } else { 20 });
-    if routine {
-        group.measurement_time(Duration::from_millis(250));
-        group.warm_up_time(Duration::from_millis(250));
-    } else {
-        group.measurement_time(Duration::from_secs(2));
-    }
+fn configure_group(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    group_id: &str,
+    validators: usize,
+    distributions: &[String],
+) -> MeasurementSettings {
+    let settings = measurement_settings(validators);
+    cordial_miners_core::configure_benchmark_group!(
+        group,
+        group_id,
+        serde_json::json!({"validators": validators, "distributions": distributions}),
+        Some(settings.sample_size),
+        settings.warm_up_time,
+        Some(settings.measurement_time),
+    );
+    settings
 }
 
 fn check_order(dag: &Blocklace, result: &[BlockIdentity]) {
@@ -405,14 +482,25 @@ fn scenario_fixture(
 fn bench_scenario_ordering<B, F>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     fixture: &OnceCell<OrderingScenarioFixture>,
+    group_id: &str,
     label: &str,
     parameter: &str,
+    fixture_parameters: serde_json::Value,
+    settings: MeasurementSettings,
     build: B,
     leader_selection: F,
 ) where
     B: Fn() -> OrderingScenarioFixture,
     F: Fn(u64) -> Option<NodeId> + Copy,
 {
+    record_workload(
+        group_id,
+        &format!("{label}_uncached"),
+        parameter,
+        fixture_parameters.clone(),
+        "Iter",
+        settings,
+    );
     group.bench_function(
         BenchmarkId::new(format!("{label}_uncached"), parameter),
         |b| {
@@ -422,6 +510,14 @@ fn bench_scenario_ordering<B, F>(
                     .expect("scenario ordering")
             });
         },
+    );
+    record_workload(
+        group_id,
+        &format!("{label}_warm"),
+        parameter,
+        fixture_parameters.clone(),
+        "Iter",
+        settings,
     );
     group.bench_function(BenchmarkId::new(format!("{label}_warm"), parameter), |b| {
         let fixture = fixture.get_or_init(&build);
@@ -438,6 +534,15 @@ fn bench_scenario_ordering<B, F>(
             .expect("warm cached scenario ordering")
         });
     });
+    let batch_size = BatchSize::PerIteration;
+    record_workload(
+        group_id,
+        &format!("{label}_cold"),
+        parameter,
+        fixture_parameters,
+        &format!("{batch_size:?}"),
+        settings,
+    );
     group.bench_function(BenchmarkId::new(format!("{label}_cold"), parameter), |b| {
         let fixture = fixture.get_or_init(&build);
         b.iter_batched_ref(
@@ -446,13 +551,14 @@ fn bench_scenario_ordering<B, F>(
                 weighted_tau_with_cache(&fixture.dag, 3, &fixture.bonds, 0, leader_selection, cache)
                     .expect("cold cached scenario ordering")
             },
-            BatchSize::PerIteration,
+            batch_size,
         );
     });
 }
 
 fn bench_consensus_matrix(c: &mut Criterion) {
-    let mut group = c.benchmark_group("consensus_scenarios/matrix");
+    let group_id = "consensus_scenarios/matrix";
+    let mut group = c.benchmark_group(group_id);
     let distributions = if support::large() {
         vec![
             Distribution::Uniform,
@@ -462,8 +568,13 @@ fn bench_consensus_matrix(c: &mut Criterion) {
     } else {
         vec![Distribution::Uniform, Distribution::Skewed]
     };
-    for validators in support::sizes(&[4, 10], &[4, 10, 50]) {
-        configure_group(&mut group, validators);
+    let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
+    let distribution_names: Vec<_> = distributions
+        .iter()
+        .map(|&distribution| distribution_name(distribution).to_string())
+        .collect();
+    for validators in validator_sets {
+        let settings = configure_group(&mut group, group_id, validators, &distribution_names);
         let leader = support::rotating_leader(validators);
         let parameter = format!("v{validators}");
         for scenario in [
@@ -478,8 +589,19 @@ fn bench_consensus_matrix(c: &mut Criterion) {
                 bench_scenario_ordering(
                     &mut group,
                     &fixture,
+                    group_id,
                     &label,
                     &parameter,
+                    serde_json::json!({
+                        "scenario": scenario,
+                        "validators": validators,
+                        "distribution": distribution_name(distribution),
+                        "rounds": 3,
+                        "payload_bytes": 256,
+                        "wavelength": 3,
+                        "leader_selection": "rotating",
+                    }),
+                    settings,
                     || scenario_fixture(scenario, validators, distribution),
                     leader,
                 );
@@ -495,8 +617,19 @@ fn bench_consensus_matrix(c: &mut Criterion) {
             bench_scenario_ordering(
                 &mut group,
                 &fixture,
+                group_id,
                 scenario,
                 &parameter,
+                serde_json::json!({
+                    "scenario": scenario,
+                    "validators": validators,
+                    "distribution": "uniform",
+                    "rounds": 3,
+                    "payload_bytes": 256,
+                    "wavelength": 3,
+                    "leader_selection": "rotating",
+                }),
+                settings,
                 || scenario_fixture(scenario, validators, Distribution::Uniform),
                 leader,
             );
@@ -606,25 +739,44 @@ fn pending_parent_fixture(validators: usize) -> PendingParentFixture {
 }
 
 fn bench_pending_parent(c: &mut Criterion) {
-    let mut group = c.benchmark_group("consensus_scenarios/pending_parent");
-    for validators in support::sizes(&[4, 10], &[4, 10, 50]) {
-        configure_group(&mut group, validators);
+    let group_id = "consensus_scenarios/pending_parent";
+    let mut group = c.benchmark_group(group_id);
+    let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
+    for validators in validator_sets {
+        let settings = configure_group(&mut group, group_id, validators, &[]);
         let leader = support::rotating_leader(validators);
         let fixture = OnceCell::new();
-        group.bench_function(
-            BenchmarkId::new("arrival_first_cached_order", format!("v{validators}")),
-            |b| {
-                let fixture = fixture.get_or_init(|| pending_parent_fixture(validators));
-                b.iter_batched_ref(
-                    || (post_arrival_dag(fixture), OrderingCache::default()),
-                    |(dag, cache)| {
-                        weighted_tau_with_cache(dag, 3, &fixture.bonds, 0, leader, cache)
-                            .expect("post-arrival cached ordering")
-                    },
-                    BatchSize::PerIteration,
-                );
-            },
+        let function_id = "arrival_first_cached_order";
+        let value_str = format!("v{validators}");
+        let batch_size = BatchSize::PerIteration;
+        record_workload(
+            group_id,
+            function_id,
+            &value_str,
+            serde_json::json!({
+                "fixture": "pending_parent_arrival",
+                "validators": validators,
+                "history_rounds": 6,
+                "missing_parent_count": 1,
+                "candidate_payload_bytes": 256,
+                "support_rounds": 2,
+                "wavelength": 3,
+                "leader_selection": "rotating",
+            }),
+            &format!("{batch_size:?}"),
+            settings,
         );
+        group.bench_function(BenchmarkId::new(function_id, value_str), |b| {
+            let fixture = fixture.get_or_init(|| pending_parent_fixture(validators));
+            b.iter_batched_ref(
+                || (post_arrival_dag(fixture), OrderingCache::default()),
+                |(dag, cache)| {
+                    weighted_tau_with_cache(dag, 3, &fixture.bonds, 0, leader, cache)
+                        .expect("post-arrival cached ordering")
+                },
+                batch_size,
+            );
+        });
     }
     group.finish();
 }

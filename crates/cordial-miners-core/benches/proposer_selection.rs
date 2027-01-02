@@ -101,9 +101,16 @@ fn bench_select_predecessors(c: &mut Criterion) {
     let validator_counts = support::sizes(&[4, 20, 100], &[4, 20, 100]);
     const ROUNDS: usize = 5;
 
-    let mut group = c.benchmark_group("proposer_selection/select_predecessors");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let group_id = "proposer_selection/select_predecessors";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"validator_counts": validator_counts, "rounds": ROUNDS}),
+        Some(20),
+        None,
+        Some(Duration::from_secs(2)),
+    );
 
     for v in validator_counts {
         let (blocklace, bonds) = build_dag_with_validator_count(v, ROUNDS);
@@ -119,6 +126,24 @@ fn bench_select_predecessors(c: &mut Criterion) {
         assert_eq!(compat, strict);
         assert!(compat.iter().all(|id| blocklace.get(id).is_some()));
 
+        for mode in ["compat", "strict"] {
+            let function_id = format!("{mode}_validators_{v}");
+            cordial_miners_core::record_benchmark_workload!(
+                group_id,
+                &function_id,
+                Some(""),
+                serde_json::json!({
+                    "validators": v,
+                    "rounds": ROUNDS,
+                    "bond_per_validator": 100,
+                    "selection_mode": mode,
+                }),
+                "Iter",
+                Some(20),
+                None,
+                Some(Duration::from_secs(2)),
+            );
+        }
         group.bench_with_input(
             BenchmarkId::new(format!("compat_validators_{v}"), ""),
             &(),
@@ -154,9 +179,21 @@ fn bench_build_block_candidate(c: &mut Criterion) {
     let validator_counts = support::sizes(&[4, 20, 100], &[4, 20, 100]);
     const ROUNDS: usize = 5;
 
-    let mut group = c.benchmark_group("proposer_selection/build_block_candidate");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let payload_bytes = 256;
+    let group_id = "proposer_selection/build_block_candidate";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({
+            "validator_counts": validator_counts,
+            "rounds": ROUNDS,
+            "payload_bytes": payload_bytes,
+        }),
+        Some(20),
+        None,
+        Some(Duration::from_secs(2)),
+    );
 
     for v in validator_counts {
         let (blocklace, bonds) = build_dag_with_validator_count(v, ROUNDS);
@@ -171,7 +208,7 @@ fn bench_build_block_candidate(c: &mut Criterion) {
         assert_eq!(compat.len(), v);
         assert_eq!(compat, strict);
         assert!(compat.iter().all(|id| blocklace.get(id).is_some()));
-        let payload = vec![0xAB; 256];
+        let payload = vec![0xAB; payload_bytes];
         let candidate = build_block_candidate_with_mode(
             &blocklace,
             &bonds,
@@ -182,6 +219,23 @@ fn bench_build_block_candidate(c: &mut Criterion) {
         assert_eq!(candidate.payload, payload);
         assert_eq!(candidate.predecessors.len(), v);
 
+        let function_id = format!("validators_{v}");
+        cordial_miners_core::record_benchmark_workload!(
+            group_id,
+            &function_id,
+            Some(""),
+            serde_json::json!({
+                "validators": v,
+                "rounds": ROUNDS,
+                "bond_per_validator": 100,
+                "payload_bytes": payload.len(),
+                "selection_mode": "Compatibility",
+            }),
+            "Iter",
+            Some(20),
+            None,
+            Some(Duration::from_secs(2)),
+        );
         group.bench_with_input(
             BenchmarkId::new(format!("validators_{v}"), ""),
             &(),

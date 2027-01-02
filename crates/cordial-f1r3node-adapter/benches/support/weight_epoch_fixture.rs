@@ -35,6 +35,10 @@ use tempfile::TempDir;
 
 pub const WAVELENGTH: u64 = CORDIAL_WAVELENGTH;
 pub const SHARD: &[u8] = b"root";
+pub const INITIAL_REPUTATION: u64 = 1_000;
+pub const MINIMUM_RATING: u64 = 200;
+pub const SKEWED_REPUTATION_SPAN: u64 = 600;
+pub const HISTORY_WAVES: u64 = 4;
 
 pub struct Accept;
 impl BlocklaceAdapter<BlockIdentity> for Accept {
@@ -104,7 +108,27 @@ impl Spec {
 }
 
 pub fn config() -> PorConfig {
-    PorConfig::new(1000, 200)
+    PorConfig::new(INITIAL_REPUTATION, MINIMUM_RATING)
+}
+
+pub fn manifest_configuration(specs: &[Spec]) -> serde_json::Value {
+    serde_json::json!({
+        "wavelength": WAVELENGTH,
+        "shard": String::from_utf8_lossy(SHARD),
+        "history_waves": HISTORY_WAVES,
+        "initial_reputation": INITIAL_REPUTATION,
+        "skewed_reputation_span": SKEWED_REPUTATION_SPAN,
+        "por_config": {
+            "scale": INITIAL_REPUTATION,
+            "minimum_rating": MINIMUM_RATING,
+        },
+        "workloads": specs.iter().map(|spec| serde_json::json!({
+            "validators": spec.validators,
+            "scenario": spec.label(),
+            "distribution": format!("{:?}", spec.distribution),
+            "signed_blocks": spec.signed_blocks,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 fn node(seed: u8) -> NodeId {
@@ -291,7 +315,7 @@ impl Fixture {
         assert_eq!(spec.distribution, Distribution::Equal);
         // The sigmoid clamp moves equal reputations towards a fixed point. Find
         // it, so that the committed round really leaves every weight unchanged.
-        let mut start = 1000;
+        let mut start = INITIAL_REPUTATION;
         for _ in 0..40 {
             let fixture = Self::build(spec, Some(start));
             let (_dir, runtime) = fixture.committed();
@@ -338,7 +362,7 @@ impl Fixture {
             })
             .collect();
 
-        let rounds = 4 * WAVELENGTH;
+        let rounds = HISTORY_WAVES * WAVELENGTH;
         let mut blocks = Vec::new();
         let mut tips = HashSet::new();
         for round in 0..rounds {
@@ -363,8 +387,10 @@ impl Fixture {
         let mut initial = ReputationState::new(0);
         for (index, &seed) in seeds.iter().enumerate() {
             let reputation = start.unwrap_or(match spec.distribution {
-                Distribution::Equal => 1000,
-                Distribution::Skewed => 1000 - (index * 600 / validators) as u64,
+                Distribution::Equal => INITIAL_REPUTATION,
+                Distribution::Skewed => {
+                    INITIAL_REPUTATION - (index as u64 * SKEWED_REPUTATION_SPAN / validators as u64)
+                }
             });
             initial.set_reputation(node(seed), reputation);
         }

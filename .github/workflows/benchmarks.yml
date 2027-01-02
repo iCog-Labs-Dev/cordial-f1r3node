@@ -72,10 +72,23 @@ jobs:
         run: python3 scripts/benchmark_ci.py --group "$GROUP" --baseline "$BASELINE" --candidate "$CANDIDATE"
 
       - name: Upload reports, logs, comparison and provenance
+        id: upload-results
         if: always() && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: criterion-${{ inputs.group }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: results/
           retention-days: 90
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - name: Link uploaded benchmark artifact in run summary
+        if: always() && github.ref == 'refs/heads/main'
+        env:
+          ARTIFACT_URL: ${{ steps.upload-results.outputs.artifact-url }}
+          UPLOAD_OUTCOME: ${{ steps.upload-results.outcome }}
+        run: |
+          if [[ "$UPLOAD_OUTCOME" == "success" && -n "$ARTIFACT_URL" ]]; then
+            echo "- [Download benchmark reports and raw results]($ARTIFACT_URL)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Benchmark artifact is unavailable (upload outcome: ${UPLOAD_OUTCOME:-unknown}). Check the upload step and its warning or error output." >> "$GITHUB_STEP_SUMMARY"
+          fi
