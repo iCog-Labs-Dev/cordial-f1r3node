@@ -10,6 +10,13 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::time::Duration;
 
+pub struct WorkloadMeasurementSettings {
+    pub sample_size: Option<usize>,
+    pub warm_up_time: Option<Duration>,
+    pub measurement_time: Option<Duration>,
+    pub batching_mode: Option<String>,
+}
+
 pub fn record_group_configuration(
     group_id: &str,
     fixture_parameters: serde_json::Value,
@@ -22,10 +29,12 @@ pub fn record_group_configuration(
         None,
         None,
         fixture_parameters,
-        sample_size,
-        warm_up_time,
-        measurement_time,
-        None,
+        WorkloadMeasurementSettings {
+            sample_size,
+            warm_up_time,
+            measurement_time,
+            batching_mode: None,
+        },
     );
 }
 
@@ -34,20 +43,14 @@ pub fn record_workload_configuration(
     function_id: &str,
     value_str: Option<&str>,
     fixture_parameters: serde_json::Value,
-    sample_size: Option<usize>,
-    warm_up_time: Option<Duration>,
-    measurement_time: Option<Duration>,
-    batching_mode: &str,
+    settings: WorkloadMeasurementSettings,
 ) {
     record_workload_configuration_for_identity(
         group_id,
         Some(function_id),
         value_str,
         fixture_parameters,
-        sample_size,
-        warm_up_time,
-        measurement_time,
-        batching_mode,
+        settings,
     );
 }
 
@@ -56,20 +59,14 @@ pub fn record_workload_configuration_for_identity(
     function_id: Option<&str>,
     value_str: Option<&str>,
     fixture_parameters: serde_json::Value,
-    sample_size: Option<usize>,
-    warm_up_time: Option<Duration>,
-    measurement_time: Option<Duration>,
-    batching_mode: &str,
+    settings: WorkloadMeasurementSettings,
 ) {
     record_configuration(
         group_id,
         function_id,
         value_str,
         fixture_parameters,
-        sample_size,
-        warm_up_time,
-        measurement_time,
-        Some(batching_mode),
+        settings,
     );
 }
 
@@ -95,10 +92,7 @@ fn record_configuration(
     function_id: Option<&str>,
     value_str: Option<&str>,
     fixture_parameters: serde_json::Value,
-    sample_size: Option<usize>,
-    warm_up_time: Option<Duration>,
-    measurement_time: Option<Duration>,
-    batching_mode: Option<&str>,
+    settings: WorkloadMeasurementSettings,
 ) {
     let Some(path) = std::env::var_os("CORDIAL_BENCH_CONFIG_OUTPUT") else {
         return;
@@ -107,12 +101,12 @@ fn record_configuration(
         "group_id": group_id,
         "function_id": function_id,
         "value_str": value_str,
-        "batching_mode": batching_mode,
+        "batching_mode": settings.batching_mode,
         "fixture_parameters": fixture_parameters,
         "measurement_settings": {
-            "sample_size": sample_size,
-            "warm_up_time_ns": warm_up_time.map(|time| time.as_nanos()),
-            "measurement_time_ns": measurement_time.map(|time| time.as_nanos()),
+            "sample_size": settings.sample_size,
+            "warm_up_time_ns": settings.warm_up_time.map(|time| time.as_nanos()),
+            "measurement_time_ns": settings.measurement_time.map(|time| time.as_nanos()),
         }
     });
     append_configuration(path, &record);
@@ -147,10 +141,12 @@ macro_rules! record_benchmark_workload {
             $function_id,
             $value_str,
             $fixture_parameters,
-            $sample_size,
-            $warm_up_time,
-            $measurement_time,
-            $batching_mode,
+            $crate::bench_support::WorkloadMeasurementSettings {
+                sample_size: $sample_size,
+                warm_up_time: $warm_up_time,
+                measurement_time: $measurement_time,
+                batching_mode: Some(($batching_mode).to_owned()),
+            },
         )
     };
 }

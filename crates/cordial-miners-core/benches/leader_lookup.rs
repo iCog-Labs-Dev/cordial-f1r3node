@@ -42,10 +42,12 @@ fn record_workload(
         function_id,
         Some(value_str),
         fixture,
-        Some(settings.sample_size),
-        settings.warm_up_time,
-        Some(settings.measurement_time),
-        batching,
+        cordial_miners_core::bench_support::WorkloadMeasurementSettings {
+            sample_size: Some(settings.sample_size),
+            warm_up_time: settings.warm_up_time,
+            measurement_time: Some(settings.measurement_time),
+            batching_mode: Some(batching.to_owned()),
+        },
     );
 }
 
