@@ -12,7 +12,7 @@ import LeanVerification.SlashingTransitionExamples
 namespace CordialMiners.SlashingReplay
 open Lean SlashingRef SlashingTransitionExamples
 
-private def fields (j : Json) (keys : List String) : Except String Unit := do
+def fields (j : Json) (keys : List String) : Except String Unit := do
   let obj ← j.getObj?
   if obj.size != keys.length then throw "missing or unknown object fields"
   for (key, _) in obj.toList do
@@ -21,7 +21,7 @@ private def fields (j : Json) (keys : List String) : Except String Unit := do
 private def get [FromJson α] (j : Json) (key : String) : Except String α :=
   j.getObjValAs? α key
 
-private def number (j : Json) (key : String) : Except String Nat := do
+def number (j : Json) (key : String) : Except String Nat := do
   let n : Nat ← get j key
   if n > u64Max then throw s!"{key} exceeds u64"
   pure n
@@ -31,7 +31,7 @@ structure Snapshot where
   rows : List (NodeId × ValidatorReputation)
   deriving DecidableEq, Repr
 
-private def parseSnapshot (j : Json) : Except String Snapshot := do
+def parseSnapshot (j : Json) : Except String Snapshot := do
   fields j ["round", "entries"]
   let round ← number j "round"
   let rows ← (← get j "entries" : List Json).mapM fun e => do
@@ -52,7 +52,7 @@ private def snapshot (s : PenaltyReputationState) : Snapshot :=
   ⟨s.round, s.validatorIds.map fun id => (id, s.account id)⟩
 
 /-- Explicitly trusted structural-only test context, not live evidence admission. -/
-private def structuralContext : PenaltyAuthorizationContext :=
+def structuralContext : PenaltyAuthorizationContext :=
   ⟨⟨fun _ _ => True⟩, fun _ _ _ => True⟩
 
 private def structuralEvent (id length applicationRound : Nat) :
@@ -72,7 +72,7 @@ private def structuralEvent (id length applicationRound : Nat) :
       authorizationDecision := .attested id
       authorized := True.intro }
 
-private def parseEvents (j : Json) : Except String (PenaltyTransitionEvents structuralContext) := do
+def parseEvents (j : Json) : Except String (PenaltyTransitionEvents structuralContext) := do
   fields j ["round", "equivocations", "inactivity"]
   let round ← number j "round"
   let equivocations ← (← get j "equivocations" : List Json).mapM fun e => do
@@ -96,7 +96,7 @@ private def parsePairs (j : Json) (key valueKey : String) :
   if !(pairs.map Prod.fst).Pairwise (· < ·) then throw s!"{key} must be strictly sorted"
   pure pairs
 
-private def category : SlashingRef.Error → String
+def category : SlashingRef.Error → String
   | .invalidConfiguration => "invalid_configuration"
   | .arithmeticOverflow => "arithmetic_overflow"
   | .invalidState | .invalidValidatorSet => "invalid_state"

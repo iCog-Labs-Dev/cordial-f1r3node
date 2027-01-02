@@ -21,3 +21,7 @@ root = "conformance_tests"
 [[lean_exe]]
 name = "slashing_replay"
 root = "slashing_replay"
+
+[[lean_exe]]
+name = "reputation_replay"
+root = "reputation_replay"

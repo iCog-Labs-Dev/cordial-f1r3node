@@ -13,6 +13,7 @@ import LeanVerification.SlashingTransition
 import LeanVerification.SlashingTransitionExamples
 import LeanVerification.SlashingRef
 import LeanVerification.SlashingRefExamples
+import LeanVerification.ReputationRef
 import LeanVerification.Approval
 import LeanVerification.Finality
 import LeanVerification.Ordering
@@ -27,3 +28,4 @@ import LeanVerification.OrderingEquivocationWavelength3Examples
 import LeanVerification.Trace
 import LeanVerification.Replay
 import LeanVerification.SlashingReplay
+import LeanVerification.ReputationReplay

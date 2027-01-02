@@ -67,3 +67,9 @@ production Rust fixtures through `SlashingRef` and test schema and result
 mutations. They cover structural penalty transitions. Evidence authentication
 and the rating/blend/clamp pipeline remain outside this check. See the
 [versioned schema and trust boundary](../docs/lean/11-slashing-conformance.md).
+
+## PoR reputation conformance
+
+Run `just reputation-conformance` to recompute the candidate from raw ratings,
+apply slashing and compare authorized weights. The [stage guide](../docs/lean/12-reputation-conformance.md)
+covers arithmetic bounds, trusted inputs, fixture regeneration and a worked example.
