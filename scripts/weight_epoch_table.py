@@ -27,7 +27,12 @@ def load(criterion):
 
 
 def markdown(tables):
-    out = ["# weight_epoch results", "", "Median estimates in milliseconds."]
+    out = [
+        "# weight_epoch results",
+        "",
+        "Median estimates in milliseconds; confidence intervals are not shown.",
+        "See `report.html` or Criterion estimates for median confidence intervals.",
+    ]
     for section, rows in tables.items():
         columns = list(dict.fromkeys(c for row in rows.values() for c in row))
         out += ["", f"## {section}", "",

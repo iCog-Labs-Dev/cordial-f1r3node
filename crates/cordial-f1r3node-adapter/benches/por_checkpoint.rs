@@ -38,6 +38,16 @@ use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_ma
 use k256::ecdsa::SigningKey;
 use std::{collections::HashSet, time::Duration};
 
+const KEY_BYTES: usize = 32;
+const PROOF_BRANCHES: [u8; 2] = [0, 1];
+
+#[derive(Clone, Copy)]
+struct MeasurementSettings {
+    sample_size: usize,
+    warm_up_time: Option<Duration>,
+    measurement_time: Duration,
+}
+
 struct AcceptVerifiedBlocks;
 impl BlocklaceAdapter<BlockIdentity> for AcceptVerifiedBlocks {
     fn on_block(&mut self, _: Block) -> anyhow::Result<()> {
@@ -47,7 +57,7 @@ impl BlocklaceAdapter<BlockIdentity> for AcceptVerifiedBlocks {
 
 fn node(seed: u8) -> NodeId {
     NodeId(
-        SigningKey::from_slice(&[seed; 32])
+        SigningKey::from_slice(&[seed; KEY_BYTES])
             .expect("fixture key")
             .verifying_key()
             .to_encoded_point(true)
@@ -66,23 +76,48 @@ fn signed(seed: u8, payload: Vec<u8>, predecessors: HashSet<BlockIdentity>) -> B
         identity: BlockIdentity {
             content_hash,
             creator,
-            signature: crypto::sign(&content_hash, &[seed; 32]),
+            signature: crypto::sign(&content_hash, &[seed; KEY_BYTES]),
         },
         content,
     }
 }
 
 fn bench_checkpoint(c: &mut Criterion) {
-    let mut group = c.benchmark_group("por_checkpoint");
-    group.sample_size(10);
-    group.measurement_time(Duration::from_secs(2));
-    for count in support::sizes(&[1, 2], &[1, 2, 3]) {
-        let config = PorConfig::new(1000, 200);
+    let counts = support::sizes(&[1, 2], &[1, 2, 3]);
+    let reputation_scale = 1_000;
+    let minimum_rating = 200;
+    let validator_count: u8 = 4;
+    let history_rounds = 9;
+    let group_id = "por_checkpoint";
+    let mut group = c.benchmark_group(group_id);
+    let settings = MeasurementSettings {
+        sample_size: 10,
+        warm_up_time: None,
+        measurement_time: Duration::from_secs(2),
+    };
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({
+            "equivocator_counts": counts,
+            "reputation_scale": reputation_scale,
+            "minimum_rating": minimum_rating,
+            "validator_count": validator_count,
+            "proof_branches": PROOF_BRANCHES.len(),
+            "key_seed_bytes": KEY_BYTES,
+            "history_rounds": history_rounds,
+        }),
+        Some(settings.sample_size),
+        settings.warm_up_time,
+        Some(settings.measurement_time),
+    );
+    for count in counts {
+        let config = PorConfig::new(reputation_scale, minimum_rating);
         let mut state = ReputationState::new(0);
-        let membership = (1..=4)
+        let membership = (1..=validator_count)
             .map(|seed| {
-                state.set_reputation(node(seed), 1000);
-                (node(seed), 1000)
+                state.set_reputation(node(seed), reputation_scale);
+                (node(seed), reputation_scale)
             })
             .collect();
         let claims: Vec<_> = (2..=count as u8 + 1)
@@ -90,7 +125,7 @@ fn bench_checkpoint(c: &mut Criterion) {
                 CordialEquivocationEvidence::new(
                     node(seed),
                     0,
-                    [0, 1]
+                    PROOF_BRANCHES
                         .map(|branch| signed(seed, vec![branch], HashSet::new()))
                         .to_vec(),
                 )
@@ -117,9 +152,9 @@ fn bench_checkpoint(c: &mut Criterion) {
             "root",
         );
         let mut predecessors = HashSet::new();
-        for round in 0..9 {
+        for round in 0..history_rounds {
             let mut next = HashSet::new();
-            for seed in 1..=4 {
+            for seed in 1..=validator_count {
                 let mut payload = CordialBlockPayload::genesis(vec![]);
                 payload.state.block_number = round;
                 if round == 1 && seed == 1 {
@@ -223,6 +258,26 @@ fn bench_checkpoint(c: &mut Criterion) {
             assert_eq!(
                 validate_checkpoint_signed_rating(&ratings[0], &wrong_source, &config),
                 Err(PorRatingError::InvalidSignature)
+            );
+            cordial_miners_core::record_benchmark_workload!(
+                group_id,
+                "authenticate_ratings",
+                Some(&ratings.len().to_string()),
+                serde_json::json!({
+                    "fixture": "finalized_checkpoint_rating_exchange",
+                    "equivocator_count": count,
+                    "validator_count": validator_count,
+                    "rating_count": ratings.len(),
+                    "history_rounds": history_rounds,
+                    "reputation_scale": reputation_scale,
+                    "minimum_rating": minimum_rating,
+                    "proof_branches": PROOF_BRANCHES.len(),
+                    "key_seed_bytes": KEY_BYTES,
+                }),
+                "Iter",
+                Some(settings.sample_size),
+                settings.warm_up_time,
+                Some(settings.measurement_time),
             );
             group.bench_function(
                 BenchmarkId::new("authenticate_ratings", ratings.len()),
@@ -333,6 +388,27 @@ fn bench_checkpoint(c: &mut Criterion) {
             "audit must bind the finalized source"
         );
 
+        let penalty_batch_size = BatchSize::SmallInput;
+        cordial_miners_core::record_benchmark_workload!(
+            group_id,
+            "authenticate_finalized_penalties",
+            Some(&count.to_string()),
+            serde_json::json!({
+                "fixture": "finalized_checkpoint_rating_exchange",
+                "equivocator_count": count,
+                "validator_count": validator_count,
+                "rating_count": authorized.batch().ratings.len(),
+                "history_rounds": history_rounds,
+                "reputation_scale": reputation_scale,
+                "minimum_rating": minimum_rating,
+                "proof_branches": PROOF_BRANCHES.len(),
+                "key_seed_bytes": KEY_BYTES,
+            }),
+            &format!("{penalty_batch_size:?}"),
+            Some(settings.sample_size),
+            settings.warm_up_time,
+            Some(settings.measurement_time),
+        );
         group.bench_function(
             BenchmarkId::new("authenticate_finalized_penalties", count),
             |b| {
@@ -343,10 +419,33 @@ fn bench_checkpoint(c: &mut Criterion) {
                             .with_finalized_equivocations(lace, &output, membership, b"root")
                             .expect("authenticated penalties")
                     },
-                    BatchSize::SmallInput,
+                    penalty_batch_size,
                 );
             },
         );
+        for function_id in ["penalty_transition_replay", "checkpoint_reputation_audit"] {
+            cordial_miners_core::record_benchmark_workload!(
+                group_id,
+                function_id,
+                Some(&count.to_string()),
+                serde_json::json!({
+                    "fixture": "finalized_checkpoint_rating_exchange",
+                    "equivocator_count": count,
+                    "validator_count": validator_count,
+                    "rating_count": authorized.batch().ratings.len(),
+                    "history_rounds": history_rounds,
+                    "reputation_scale": reputation_scale,
+                    "minimum_rating": minimum_rating,
+                    "proof_branches": PROOF_BRANCHES.len(),
+                    "key_seed_bytes": KEY_BYTES,
+                    "replay_includes_penalties": true,
+                }),
+                "Iter",
+                Some(settings.sample_size),
+                settings.warm_up_time,
+                Some(settings.measurement_time),
+            );
+        }
         group.bench_function(BenchmarkId::new("penalty_transition_replay", count), |b| {
             b.iter(replay)
         });

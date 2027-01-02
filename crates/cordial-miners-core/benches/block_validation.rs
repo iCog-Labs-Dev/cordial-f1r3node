@@ -40,9 +40,6 @@ fn fresh_history(
 }
 
 fn bench_validation(c: &mut Criterion) {
-    let mut group = c.benchmark_group("block_validation");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
     let sizes = if support::smoke() {
         vec![8, 16]
     } else {
@@ -50,6 +47,16 @@ fn bench_validation(c: &mut Criterion) {
         // stay small; thousand-block histories are explicitly opt-in.
         support::sizes(&[16, 32], &[16, 32, 100, 1_000, 4_000])
     };
+    let group_id = "block_validation";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"block_counts": sizes}),
+        Some(20),
+        None,
+        Some(Duration::from_secs(2)),
+    );
     for n in sizes {
         for (name, config) in [
             (
@@ -62,6 +69,22 @@ fn bench_validation(c: &mut Criterion) {
             ("validate_default_signed", ValidationConfig::default()),
             ("validate_strict_signed", ValidationConfig::strict()),
         ] {
+            cordial_miners_core::record_benchmark_workload!(
+                group_id,
+                name,
+                Some(&n.to_string()),
+                serde_json::json!({
+                    "fixture": "signed_dag",
+                    "block_count": n,
+                    "validator_count": 4,
+                    "payload_bytes": 256,
+                    "validation_configuration": name,
+                }),
+                "Iter",
+                Some(20),
+                None,
+                Some(Duration::from_secs(2)),
+            );
             let fixture = OnceCell::new();
             group.bench_function(BenchmarkId::new(name, n), |b| {
                 // Criterion applies its filter before invoking this callback.
@@ -94,6 +117,25 @@ fn bench_validation(c: &mut Criterion) {
             });
         }
         let fixture = OnceCell::new();
+        let batch_size = BatchSize::PerIteration;
+        let batching_mode = format!("{batch_size:?}");
+        cordial_miners_core::record_benchmark_workload!(
+            group_id,
+            "validated_insert_signed",
+            Some(&n.to_string()),
+            serde_json::json!({
+                "fixture": "signed_dag",
+                "block_count": n,
+                "validator_count": 4,
+                "payload_bytes": 256,
+                "validation_configuration": "default",
+                "insert_operation": "validated_insert",
+            }),
+            &batching_mode,
+            Some(20),
+            None,
+            Some(Duration::from_secs(2)),
+        );
         group.bench_function(BenchmarkId::new("validated_insert_signed", n), |b| {
             let (dag, bonds, candidate, ordered) = fixture.get_or_init(|| {
                 eprintln!("fixture: block_validation/validated_insert_signed/{n}");
@@ -138,7 +180,7 @@ fn bench_validation(c: &mut Criterion) {
                         &ValidationConfig::default(),
                     ))
                 },
-                BatchSize::PerIteration,
+                batch_size,
             );
         });
     }
@@ -152,19 +194,29 @@ fn bench_validation(c: &mut Criterion) {
 }
 
 fn bench_primitives(c: &mut Criterion) {
-    let mut group = c.benchmark_group("block_validation/primitives");
     let routine = !support::large();
-    group.sample_size(if routine { 10 } else { 20 });
-    if routine {
-        group.measurement_time(Duration::from_millis(250));
-        group.warm_up_time(Duration::from_millis(250));
+    let sample_size = if routine { 10 } else { 20 };
+    let warm_up_time = routine.then(|| Duration::from_millis(250));
+    let measurement_time = if routine {
+        Duration::from_millis(250)
     } else {
-        group.measurement_time(Duration::from_secs(2));
-    }
+        Duration::from_secs(2)
+    };
+    let payload_bytes = 256;
+    let group_id = "block_validation/primitives";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"payload_bytes": payload_bytes}),
+        Some(sample_size),
+        warm_up_time,
+        Some(measurement_time),
+    );
 
     let creator = support::node(0);
     let content = cordial_miners_core::types::BlockContent {
-        payload: vec![0xAB; 256],
+        payload: vec![0xAB; payload_bytes],
         predecessors: Default::default(),
     };
     let hash = crypto::block_hash(&creator, &content);
@@ -177,6 +229,22 @@ fn bench_primitives(c: &mut Criterion) {
     let signature = crypto::sign(&hash, &key.to_bytes());
     assert!(crypto::verify(&hash, &public_key, &signature));
 
+    for function_id in ["block_hash", "verify"] {
+        cordial_miners_core::record_benchmark_workload!(
+            group_id,
+            function_id,
+            None,
+            serde_json::json!({
+                "payload_bytes": payload_bytes,
+                "key_type": "secp256k1",
+                "signature_bytes": signature.len(),
+            }),
+            "Iter",
+            Some(sample_size),
+            warm_up_time,
+            Some(measurement_time),
+        );
+    }
     group.bench_function("block_hash", |b| {
         b.iter(|| crypto::block_hash(black_box(&creator), black_box(&content)))
     });
@@ -359,15 +427,7 @@ fn isolated_base(
 }
 
 fn bench_isolated_checks(c: &mut Criterion) {
-    let mut group = c.benchmark_group("block_validation/checks_isolated");
     let routine = !support::large();
-    group.sample_size(if routine { 10 } else { 20 });
-    if routine {
-        group.measurement_time(Duration::from_millis(250));
-        group.warm_up_time(Duration::from_millis(250));
-    } else {
-        group.measurement_time(Duration::from_secs(2));
-    }
     let sizes = if support::smoke() {
         vec![8, 16]
     } else {
@@ -378,6 +438,23 @@ fn bench_isolated_checks(c: &mut Criterion) {
     } else {
         vec![4, 10]
     };
+    let sample_size = if routine { 10 } else { 20 };
+    let warm_up_time = routine.then(|| Duration::from_millis(250));
+    let measurement_time = if routine {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(2)
+    };
+    let group_id = "block_validation/checks_isolated";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"block_counts": sizes, "validator_sets": validator_sets}),
+        Some(sample_size),
+        warm_up_time,
+        Some(measurement_time),
+    );
     for validators in validator_sets {
         for n in sizes.clone() {
             let count = support::history_len(n, validators);
@@ -396,6 +473,23 @@ fn bench_isolated_checks(c: &mut Criterion) {
                 } else {
                     format!("{check}/v{validators}")
                 };
+                cordial_miners_core::record_benchmark_workload!(
+                    group_id,
+                    &accept_label,
+                    Some(&count.to_string()),
+                    serde_json::json!({
+                        "fixture": "signed_dag_with",
+                        "history_size": n,
+                        "history_count": count,
+                        "validator_count": validators,
+                        "isolated_check": check,
+                        "case": "accept",
+                    }),
+                    "Iter",
+                    Some(sample_size),
+                    warm_up_time,
+                    Some(measurement_time),
+                );
                 group.bench_function(BenchmarkId::new(accept_label, count), |b| {
                     let (dag, bonds, candidate) = isolated_base(&base, validators, count);
                     let config = isolated_config(check);
@@ -428,6 +522,23 @@ fn bench_isolated_checks(c: &mut Criterion) {
                 } else {
                     format!("{check}_reject/v{validators}")
                 };
+                cordial_miners_core::record_benchmark_workload!(
+                    group_id,
+                    &reject_label,
+                    Some(&count.to_string()),
+                    serde_json::json!({
+                        "fixture": "signed_dag_with",
+                        "history_size": n,
+                        "history_count": count,
+                        "validator_count": validators,
+                        "isolated_check": check,
+                        "case": "reject",
+                    }),
+                    "Iter",
+                    Some(sample_size),
+                    warm_up_time,
+                    Some(measurement_time),
+                );
                 group.bench_function(BenchmarkId::new(reject_label, count), |b| {
                     let (dag, bonds, candidate) = isolated_base(&base, validators, count);
                     let config = isolated_config(check);
@@ -455,15 +566,7 @@ fn bench_isolated_checks(c: &mut Criterion) {
 }
 
 fn bench_insertion(c: &mut Criterion) {
-    let mut group = c.benchmark_group("block_validation/insertion");
     let routine = !support::large();
-    group.sample_size(if routine { 10 } else { 20 });
-    if routine {
-        group.measurement_time(Duration::from_millis(250));
-        group.warm_up_time(Duration::from_millis(250));
-    } else {
-        group.measurement_time(Duration::from_secs(2));
-    }
     let sizes = if support::smoke() {
         vec![8, 16]
     } else {
@@ -474,6 +577,23 @@ fn bench_insertion(c: &mut Criterion) {
     } else {
         vec![4, 10]
     };
+    let sample_size = if routine { 10 } else { 20 };
+    let warm_up_time = routine.then(|| Duration::from_millis(250));
+    let measurement_time = if routine {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(2)
+    };
+    let group_id = "block_validation/insertion";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"block_counts": sizes, "validator_sets": validator_sets}),
+        Some(sample_size),
+        warm_up_time,
+        Some(measurement_time),
+    );
     for validators in validator_sets {
         for n in sizes.clone() {
             let count = support::history_len(n, validators);
@@ -488,6 +608,32 @@ fn bench_insertion(c: &mut Criterion) {
                 } else {
                     format!("{name}/v{validators}")
                 };
+                let batch_size = BatchSize::PerIteration;
+                let batching_mode = format!("{batch_size:?}");
+                cordial_miners_core::record_benchmark_workload!(
+                    group_id,
+                    &label,
+                    Some(&count.to_string()),
+                    serde_json::json!({
+                        "fixture": "signed_dag_with",
+                        "history_size": n,
+                        "history_count": count,
+                        "validator_count": validators,
+                        "insert_operation": name,
+                        "use_secp256k1": use_secp,
+                        "validated": verified,
+                        "validation_configuration": if verified {
+                            "default_without_signature"
+                        } else {
+                            "not_applicable"
+                        },
+                        "payload_bytes": 256,
+                    }),
+                    &batching_mode,
+                    Some(sample_size),
+                    warm_up_time,
+                    Some(measurement_time),
+                );
                 group.bench_function(BenchmarkId::new(label, count), |b| {
                     let (dag, bonds, candidate, ordered) = fixture.get_or_init(|| {
                         eprintln!(
@@ -552,7 +698,7 @@ fn bench_insertion(c: &mut Criterion) {
                                 let _ = black_box(fresh.insert(owned, &support::FixtureVerifier));
                             }
                         },
-                        BatchSize::PerIteration,
+                        batch_size,
                     );
                 });
             }
@@ -666,15 +812,7 @@ fn scenario_fixture(
 }
 
 fn bench_scenarios(c: &mut Criterion) {
-    let mut group = c.benchmark_group("block_validation/scenarios");
     let routine = !support::large();
-    group.sample_size(if routine { 10 } else { 20 });
-    if routine {
-        group.measurement_time(Duration::from_millis(250));
-        group.warm_up_time(Duration::from_millis(250));
-    } else {
-        group.measurement_time(Duration::from_secs(2));
-    }
     let sizes = if support::smoke() {
         vec![8, 16]
     } else {
@@ -685,6 +823,23 @@ fn bench_scenarios(c: &mut Criterion) {
     } else {
         vec![4, 10]
     };
+    let sample_size = if routine { 10 } else { 20 };
+    let warm_up_time = routine.then(|| Duration::from_millis(250));
+    let measurement_time = if routine {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(2)
+    };
+    let group_id = "block_validation/scenarios";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"block_counts": sizes, "validator_sets": validator_sets}),
+        Some(sample_size),
+        warm_up_time,
+        Some(measurement_time),
+    );
     for validators in validator_sets {
         for n in sizes.clone() {
             let count = support::history_len(n, validators);
@@ -702,6 +857,23 @@ fn bench_scenarios(c: &mut Criterion) {
                 } else {
                     format!("{case}/v{validators}")
                 };
+                cordial_miners_core::record_benchmark_workload!(
+                    group_id,
+                    &label,
+                    Some(&count.to_string()),
+                    serde_json::json!({
+                        "fixture": "validation_scenario",
+                        "scenario": case,
+                        "history_size": n,
+                        "history_count": count,
+                        "validator_count": validators,
+                        "validation_configuration": "strict",
+                    }),
+                    "Iter",
+                    Some(sample_size),
+                    warm_up_time,
+                    Some(measurement_time),
+                );
                 group.bench_function(BenchmarkId::new(label, count), |b| {
                     let (dag, bonds, candidate, config) = fixture.get_or_init(|| {
                         eprintln!(
@@ -859,15 +1031,7 @@ fn buffer_fixture(case: &str, validators: usize, count: usize) -> BufferFixture 
 }
 
 fn bench_missing_parent_buffer(c: &mut Criterion) {
-    let mut group = c.benchmark_group("block_validation/missing_parent_buffer");
     let routine = !support::large();
-    group.sample_size(10);
-    if routine {
-        group.measurement_time(Duration::from_millis(250));
-        group.warm_up_time(Duration::from_millis(250));
-    } else {
-        group.measurement_time(Duration::from_secs(2));
-    }
     let sizes = if support::smoke() {
         vec![8, 16]
     } else {
@@ -878,6 +1042,22 @@ fn bench_missing_parent_buffer(c: &mut Criterion) {
     } else {
         vec![4, 10]
     };
+    let warm_up_time = routine.then(|| Duration::from_millis(250));
+    let measurement_time = if routine {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(2)
+    };
+    let group_id = "block_validation/missing_parent_buffer";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"block_counts": sizes, "validator_sets": validator_sets}),
+        Some(10),
+        warm_up_time,
+        Some(measurement_time),
+    );
     for validators in validator_sets {
         for n in sizes.clone() {
             let count = support::history_len(n, validators);
@@ -892,6 +1072,26 @@ fn bench_missing_parent_buffer(c: &mut Criterion) {
                 } else {
                     format!("{case}/v{validators}")
                 };
+                let batch_size = BatchSize::PerIteration;
+                let batching_mode = format!("{batch_size:?}");
+                cordial_miners_core::record_benchmark_workload!(
+                    group_id,
+                    &label,
+                    Some(&count.to_string()),
+                    serde_json::json!({
+                        "fixture": "pending_parent_buffer",
+                        "case": case,
+                        "history_size": n,
+                        "history_count": count,
+                        "validator_count": validators,
+                        "include_parent_in_setup": case != "retry_still_missing",
+                        "validation_configuration": "strict",
+                    }),
+                    &batching_mode,
+                    Some(10),
+                    warm_up_time,
+                    Some(measurement_time),
+                );
                 group.bench_function(BenchmarkId::new(label, count), |b| {
                     let fixture = fixture.get_or_init(|| {
                         eprintln!(
@@ -924,7 +1124,7 @@ fn bench_missing_parent_buffer(c: &mut Criterion) {
                                 &fixture.config,
                             ))
                         },
-                        BatchSize::PerIteration,
+                        batch_size,
                     );
                 });
             }

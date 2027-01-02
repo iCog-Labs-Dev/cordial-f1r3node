@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
 use cordial_miners_core::Block;
+use cordial_miners_core::bench_support::record_standalone_configuration;
 use cordial_miners_core::blocklace::Blocklace;
 use cordial_miners_core::consensus::{OrderingCache, weighted_tau_with_cache};
 use cordial_miners_core::crypto::CryptoVerifier;
@@ -159,6 +160,31 @@ fn main() {
         .ok()
         .and_then(|v| v.parse().ok());
     let fork = fork_round.map_or_else(|| "none".to_string(), |round| round.to_string());
+    let fork_inserted = fork_round.is_some_and(|round| round <= waves * WAVELENGTH);
+    record_standalone_configuration(
+        "tau_ordering_memory",
+        serde_json::json!({
+            "waves": waves,
+            "fork_round": fork_round,
+            "validators": VALIDATORS,
+            "wavelength": WAVELENGTH,
+            "round_count": waves * WAVELENGTH + 1,
+            "blocks_without_fork": (waves * WAVELENGTH + 1) * VALIDATORS as u64,
+            "blocks_with_fork": (waves * WAVELENGTH + 1) * VALIDATORS as u64
+                + u64::from(fork_inserted),
+            "leader_selection": "wave_mod_validator_count",
+            "bond_weight_per_validator": 100,
+            "block_identity_bytes": 32,
+            "mock_verifier": true,
+        }),
+        serde_json::json!({
+            "clock": "std::time::Instant",
+            "criterion": false,
+            "samples_per_phase": 1,
+            "phases": ["blocklace_ingest", "weighted_tau_with_cache"],
+            "memory_metrics": ["peak_allocator_bytes", "VmHWM_mib"],
+        }),
+    );
 
     let started = Instant::now();
     let blocklace = build_blocklace(waves, fork_round);

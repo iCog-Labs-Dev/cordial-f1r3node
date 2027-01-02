@@ -6,6 +6,189 @@ use crate::crypto::{CryptoVerifier, block_hash, sign};
 use crate::types::{BlockContent, BlockIdentity, NodeId};
 use k256::ecdsa::SigningKey;
 use std::collections::{HashMap, HashSet};
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::time::Duration;
+
+pub fn record_group_configuration(
+    group_id: &str,
+    fixture_parameters: serde_json::Value,
+    sample_size: Option<usize>,
+    warm_up_time: Option<Duration>,
+    measurement_time: Option<Duration>,
+) {
+    record_configuration(
+        group_id,
+        None,
+        None,
+        fixture_parameters,
+        sample_size,
+        warm_up_time,
+        measurement_time,
+        None,
+    );
+}
+
+pub fn record_workload_configuration(
+    group_id: &str,
+    function_id: &str,
+    value_str: Option<&str>,
+    fixture_parameters: serde_json::Value,
+    sample_size: Option<usize>,
+    warm_up_time: Option<Duration>,
+    measurement_time: Option<Duration>,
+    batching_mode: &str,
+) {
+    record_workload_configuration_for_identity(
+        group_id,
+        Some(function_id),
+        value_str,
+        fixture_parameters,
+        sample_size,
+        warm_up_time,
+        measurement_time,
+        batching_mode,
+    );
+}
+
+pub fn record_workload_configuration_for_identity(
+    group_id: &str,
+    function_id: Option<&str>,
+    value_str: Option<&str>,
+    fixture_parameters: serde_json::Value,
+    sample_size: Option<usize>,
+    warm_up_time: Option<Duration>,
+    measurement_time: Option<Duration>,
+    batching_mode: &str,
+) {
+    record_configuration(
+        group_id,
+        function_id,
+        value_str,
+        fixture_parameters,
+        sample_size,
+        warm_up_time,
+        measurement_time,
+        Some(batching_mode),
+    );
+}
+
+pub fn record_standalone_configuration(
+    standalone_id: &str,
+    fixture_parameters: serde_json::Value,
+    measurement_settings: serde_json::Value,
+) {
+    let Some(path) = std::env::var_os("CORDIAL_BENCH_CONFIG_OUTPUT") else {
+        return;
+    };
+    let record = serde_json::json!({
+        "record_type": "standalone",
+        "standalone_id": standalone_id,
+        "fixture_parameters": fixture_parameters,
+        "measurement_settings": measurement_settings,
+    });
+    append_configuration(path, &record);
+}
+
+fn record_configuration(
+    group_id: &str,
+    function_id: Option<&str>,
+    value_str: Option<&str>,
+    fixture_parameters: serde_json::Value,
+    sample_size: Option<usize>,
+    warm_up_time: Option<Duration>,
+    measurement_time: Option<Duration>,
+    batching_mode: Option<&str>,
+) {
+    let Some(path) = std::env::var_os("CORDIAL_BENCH_CONFIG_OUTPUT") else {
+        return;
+    };
+    let record = serde_json::json!({
+        "group_id": group_id,
+        "function_id": function_id,
+        "value_str": value_str,
+        "batching_mode": batching_mode,
+        "fixture_parameters": fixture_parameters,
+        "measurement_settings": {
+            "sample_size": sample_size,
+            "warm_up_time_ns": warm_up_time.map(|time| time.as_nanos()),
+            "measurement_time_ns": measurement_time.map(|time| time.as_nanos()),
+        }
+    });
+    append_configuration(path, &record);
+}
+
+fn append_configuration(path: std::ffi::OsString, record: &serde_json::Value) {
+    let mut output = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .expect("open benchmark configuration output");
+    serde_json::to_writer(&mut output, record).expect("serialize benchmark configuration");
+    output
+        .write_all(b"\n")
+        .expect("write benchmark configuration");
+}
+
+#[macro_export]
+macro_rules! record_benchmark_workload {
+    (
+        $group_id:expr,
+        $function_id:expr,
+        $value_str:expr,
+        $fixture_parameters:expr,
+        $batching_mode:expr,
+        $sample_size:expr,
+        $warm_up_time:expr,
+        $measurement_time:expr $(,)?
+    ) => {
+        $crate::bench_support::record_workload_configuration(
+            $group_id,
+            $function_id,
+            $value_str,
+            $fixture_parameters,
+            $sample_size,
+            $warm_up_time,
+            $measurement_time,
+            $batching_mode,
+        )
+    };
+}
+
+#[macro_export]
+macro_rules! configure_benchmark_group {
+    (
+        $group:expr,
+        $group_id:expr,
+        $fixture_parameters:expr,
+        $sample_size:expr,
+        $warm_up_time:expr,
+        $measurement_time:expr $(,)?
+    ) => {{
+        let group = $group;
+        let group_id = $group_id;
+        let fixture_parameters = $fixture_parameters;
+        let sample_size = $sample_size;
+        let warm_up_time = $warm_up_time;
+        let measurement_time = $measurement_time;
+        if let Some(value) = sample_size {
+            group.sample_size(value);
+        }
+        if let Some(value) = warm_up_time {
+            group.warm_up_time(value);
+        }
+        if let Some(value) = measurement_time {
+            group.measurement_time(value);
+        }
+        $crate::bench_support::record_group_configuration(
+            group_id,
+            fixture_parameters,
+            sample_size,
+            warm_up_time,
+            measurement_time,
+        );
+    }};
+}
 
 pub fn large() -> bool {
     std::env::var("CORDIAL_BENCH_LARGE").is_ok_and(|value| value == "1")
