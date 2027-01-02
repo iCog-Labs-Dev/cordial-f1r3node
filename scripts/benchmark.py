@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 import uuid
+import weight_epoch_table
 
 from benchmark_report import add_shared_criterion_entries, generate_report
 
@@ -311,21 +312,42 @@ def main():
         raise
     finally:
         try:
-            if smoke:
+            try:
+                if smoke:
+                    metadata["report_note"] = (
+                        "Smoke check only; no Criterion reports generated or archived."
+                    )
+                elif metadata.get("status") == "passed":
+                    weight_epoch_table.write(output)
+                    merge_criterion_tree(criterion_output, target_reports)
+                    metadata["report_note"] = (
+                        "This report uses the run-scoped Criterion tree. The shared target "
+                        "Criterion directory may retain older cases."
+                    )
+                else:
+                    metadata["report_note"] = (
+                        "Run incomplete. Results are retained in this run's directory "
+                        "and were not merged into the shared Criterion directory."
+                    )
+            except Exception as error:
+                metadata["status"] = "failed"
+                metadata["postprocessing_error"] = f"{type(error).__name__}: {error}"
                 metadata["report_note"] = (
-                    "Smoke check only; no Criterion measurements were generated."
+                    "Report finalization failed. Run-scoped results and metadata were "
+                    "retained; check postprocessing_error."
                 )
-            else:
-                merge_criterion_tree(criterion_output, target_reports)
-                metadata["report_note"] = (
-                    "This report uses the run-scoped Criterion tree. The shared target "
-                    "Criterion directory may retain older cases."
-                )
+                raise
         finally:
             metadata["finished_at_utc"] = utc_now()
             save_metadata(manifest, metadata)
             print("Results:", output, flush=True)
-            report = generate_report(output)
+            try:
+                report = generate_report(output)
+            except Exception as error:
+                metadata["status"] = "failed"
+                metadata["report_error"] = f"{type(error).__name__}: {error}"
+                save_metadata(manifest, metadata)
+                raise
             print("HTML report:", report, flush=True)
     return status
 

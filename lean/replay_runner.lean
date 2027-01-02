@@ -15,7 +15,9 @@ def main (args : List String) : IO Unit := do
         IO.Process.exit 1
   | _ =>
       let base := "traces"
-      let scenarios := if args.isEmpty then ["normal", "equivocation", "low_stake"] else args
+      let scenarios := if args.isEmpty then
+        ["normal", "equivocation", "low_stake", "delayed_equivocation", "visible_equivocation"]
+      else args
       let results ← scenarios.mapM fun label => do
         IO.println s!"[{label}] replaying..."
         replayFile s!"{base}/{label}.json" s!"{base}/{label}.weights.json" label

@@ -221,19 +221,31 @@ invariant is preserved rather than removed. `ReplayedBlock` maintains the
 one-to-one association between that formal id and the externally reported Rust
 digest. Duplicate Rust digests and formal-id collisions are both rejected.
 
-Cryptographic digest/signature validation remains a Rust-side trust boundary:
-Trace replay checks the consensus semantics exposed by the trace, not the
-signature algorithm. DAG closure, observation, equivocation, approval,
-weighted certificates, finality, ordering, and output are independently
-re-established in Lean.
+Rust remains responsible for digest and signature validation. Lean checks
+the association during reconstruction but cannot recover the omitted content
+or prove that the Rust digest authenticates it. The correspondence theorems
+apply to formal IDs. Interpreting them as claims about the original Rust
+blocks depends on faithful trace capture and identity translation.
 
-`Ordering.lean` retains the earlier abstract `tau_prefix_monotone` axiom as a
-documented KR4 prefix-safety trust boundary. Trace replay does not use that
-axiom as an oracle: `CMRef.computeTau` executes leader/finality/ratification/
-approval selection and topological ordering over the reconstructed formal DAG,
-then compares its exact result to Rust.
+## Checking ordering and output
 
-This comparison is **not a proved refinement of the opaque formal `tau`**.
-There is no equation specifying that function, nor a theorem connecting it to
-`computeTau`. This is an unresolved KR4 prerequisite, not an accepted substitute
-for the trace replay ordering soundness requirement. See 05b and the triage log.
+For `run_tau_order`, [`ReplayDag.checkedTau`](../../lean/LeanVerification/Replay.lean#L414)
+runs `CMRef.computeTau` and checks the **complete flattened order** for
+duplicates and predecessor order among emitted IDs, including across epochs.
+Every ID in the replay domain belongs to the reconstructed blocklace by
+`ReplayDag.domain_mem`. For an accepted result, `ReplayDag.checkedTau_safe`
+derives topological order and fork freedom before replay looks up the Rust
+hashes. Replay then compares the latest leader hash and the ordered hash list
+separately. Each `emit_output` checks the next item, index and prefix hash.
+
+The [correspondence proofs](../../lean/LeanVerification/TauCorrespondence.lean)
+use the same valid blocklace, weights, validator set, wavelength, leader
+schedule, domain, hash-string tie-break key and wave horizon in both APIs.
+A checked success gives the same order in `tauRef`. Conversely, a successful
+`tauRef` result gives the replay result when the shared plan names a leader.
+A successful plan without a leader gives `.ok []` in `tauRef` and the error
+`Lean found no finalized leader for tau` in replay. A failed plan propagates
+its own error in both APIs.
+
+See [05b](05b-proof-to-test-mapping.md#ordering-and-output) for the additional
+conditions on prefix preservation and the limits of the fixture evidence.

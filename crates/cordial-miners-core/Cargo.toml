@@ -63,6 +63,10 @@ name = "consensus_scenarios"
 harness = false
 
 [[bench]]
+name = "ratification"
+harness = false
+
+[[bench]]
 name = "deploy_pool"
 harness = false
 
