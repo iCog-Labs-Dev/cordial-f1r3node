@@ -64,6 +64,7 @@ fn category(error: &PorError) -> &'static str {
 
 struct Case {
     name: &'static str,
+    round: u64,
     state: ReputationState,
     config: PorConfig,
     ratings: Vec<RatingRecord>,
@@ -79,6 +80,7 @@ fn case(name: &'static str, balances: &[u64], rows: &[(u8, u8, u64)]) -> Case {
     }
     Case {
         name,
+        round: 1,
         state,
         config: PorConfig::new(1000, 200),
         ratings: rows
@@ -108,13 +110,19 @@ fn stage<T>(
 }
 
 fn run(c: &mut Case, out: &mut Value) -> Result<(), PorError> {
-    let round = c.events.round;
+    let round = c.round;
     let cfg = &c.config;
     let previous = ReputationVector {
         round: c.state.round(),
         values: c.state.reputation_list().entries.clone(),
     };
     stage(out, "config", cfg.validate(), |_| json!("ok"))?;
+    stage(
+        out,
+        "events",
+        penalty_events_commitment(round, Some(&c.events)),
+        |_| json!("ok"),
+    )?;
     let batch = stage(
         out,
         "batch",
@@ -210,7 +218,7 @@ fn capture(mut c: Case) -> Value {
         MissingEntryPolicy::Reject => "reject",
     };
     let mut fixture = json!({
-        "name": c.name, "round": c.events.round, "previous": snapshot(c.state.reputation_list()),
+        "name": c.name, "round": c.round, "previous": snapshot(c.state.reputation_list()),
         "ratings": ratings(&c.ratings), "authorized": c.authorized,
         "config": {"scale": cfg.scale, "initial": cfg.initial_reputation, "alpha": cfg.liquid_rank_alpha,
             "minimum_rating": cfg.minimum_rating, "maximum_rating": cfg.maximum_rating,
@@ -234,7 +242,7 @@ fn capture(mut c: Case) -> Value {
         let audit = replay_reputation_transition_with_penalties(
             &previous,
             &c.ratings,
-            c.events.round,
+            c.round,
             &c.config,
             Some(&c.events),
         )
@@ -256,7 +264,8 @@ fn fixtures() -> Vec<Value> {
     prior.events.equivocations.push(penalty_at(1, 0, 1));
     run(&mut prior, &mut json!({})).unwrap();
     prior.events.equivocations.clear();
-    prior.events.round = 2;
+    prior.round = 2;
+    prior.events.round = prior.round;
     prior
         .ratings
         .push(RatingRecord::new(2, node(2), node(1), 800, vec![7]));
@@ -287,7 +296,8 @@ fn fixtures() -> Vec<Value> {
     let mut wrong = case("wrong_round", &[1, 2], &[(1, 2, 1)]);
     wrong.ratings[0].round = 2;
     let mut skipped = case("skipped_round", &[1], &[]);
-    skipped.events.round = 2;
+    skipped.round = 2;
+    skipped.events.round = skipped.round;
     let mut inactive = case("inactive_rater", &[1, 2], &[(1, 2, 1)]);
     inactive.events.inactivity.push(InactivityPenalty {
         offender: node(1),
@@ -299,6 +309,17 @@ fn fixtures() -> Vec<Value> {
     empty.authorized.clear();
 
     let max = u64::MAX;
+    // Commitment errors precede both batch rejection and Liquid Rank overflow.
+    let mut wrong_event_round = case("events_before_batch", &[1], &[(1, 1, 1)]);
+    wrong_event_round.events.round = 2;
+    let mut duplicate_inactivity = case("events_before_rank", &[max, 1], &[(1, 3, 1), (2, 3, 1)]);
+    duplicate_inactivity.events.inactivity = vec![
+        InactivityPenalty {
+            offender: node(1),
+            missed_rounds: 1,
+        };
+        2
+    ];
     let mut slash_overflow = case("arithmetic_overflow", &[max; 4], &[]);
     slash_overflow.events.equivocations = vec![penalty_at(1, 0, 1), penalty_at(2, 0, 1)];
     let mut cases = vec![
@@ -325,6 +346,8 @@ fn fixtures() -> Vec<Value> {
         invalid,
         wrong,
         skipped,
+        wrong_event_round,
+        duplicate_inactivity,
         inactive,
         unknown,
         empty,

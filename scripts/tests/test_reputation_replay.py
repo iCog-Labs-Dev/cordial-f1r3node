@@ -30,6 +30,7 @@ class ReputationReplayMutations(unittest.TestCase):
     def test_each_stage(self):
         paths = {
             "config": (),
+            "events": (),
             "batch": (0, "score"),
             "matrix": (0, "rater"),
             "normalized": (0, 3),
@@ -51,7 +52,7 @@ class ReputationReplayMutations(unittest.TestCase):
                         target = target[key]
                     target[path[-1]] += 1
                 else:
-                    fixture["expected"][stage] = "invalid_configuration"
+                    fixture["expected"][stage] = "unexpected_rejection"
                 self.rejects(fixture, stage)
 
     def test_rejections(self):

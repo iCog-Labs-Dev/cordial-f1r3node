@@ -76,6 +76,7 @@ private def pipeline (i : Input) : Capture Unit := do
   let c := i.config
   let prev := i.previous
   stage "config" (validate c) (fun _ => toJson "ok")
+  stage "events" (validateEvents i.round i.events) (fun _ => toJson "ok")
   let b ← stage "batch" (batch c i.round i.ratings) ratingRows
   let m ← stage "matrix" (matrix i.round b) ratingRows
   let n ← stage "normalized" (normalize c.scale m) normalizedRows

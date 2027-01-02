@@ -34,8 +34,16 @@ and consensus use of these weights are outside this replay.
 parses an `Input` without expectations. It evaluates the complete trace up to
 and including the first error. Only then does it compare every executed stage
 with the `expected` object. Missing or extra stages fail. A rejection is the
-stage's stable error string. For example, the audit's configuration check
-rejects zero scale as `invalid_configuration` before normalization runs.
+stage's stable error string.
+
+After configuration validation, the `events` stage checks the target and
+application rounds, event count, evidence lengths, unique offenders across
+both lists and one missed round per inactivity event. Rust calls
+`penalty_events_commitment` here. Lean checks the projected fields before
+batching, so duplicate events take precedence over Liquid Rank overflow.
+Offender membership, prior exclusions, rating participation and penalty
+arithmetic stay at the slashing stage, where overflow is reported as
+`arithmetic_overflow`.
 
 [ReputationRef](../../lean/LeanVerification/ReputationRef.lean) uses natural
 numbers with explicit width checks or proved bounds. These are proofs about

@@ -30,6 +30,18 @@ def validate (c : Config) : Except String Unit :=
     .error "invalid_configuration"
   else .ok ()
 
+/-- Structural checks from Rust's penalty_events_commitment, before ratings.
+Membership, prior exclusion and participation require the later transition.
+The fixture projection trusts byte-level commitments and authorization. -/
+def validateEvents {context : PenaltyAuthorizationContext} (round : Nat)
+    (events : PenaltyTransitionEvents context) : Except String Unit :=
+  if events.round = round ∧ BoundedPenaltyEvidence events ∧
+      (allPenaltyOffenders events).Nodup ∧
+      (∀ e ∈ events.equivocations, e.applicationRound = round ∧ e.evidence ≠ []) ∧
+      (∀ e ∈ events.inactivity, e.missedRounds = 1) then
+    .ok ()
+  else .error "invalid_penalty_events"
+
 structure Rating where
   round : Nat
   rater : NodeId
