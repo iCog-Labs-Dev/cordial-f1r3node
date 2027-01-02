@@ -125,6 +125,25 @@ fn future_weight_epoch_keeps_old_finality_and_changes_a_later_wave() {
         Some(w1.identity.clone())
     );
 
+    // A delayed cutover has no eligible leader yet. Even a final wave 1
+    // must not be evaluated (or traced) with the wave 2 snapshot.
+    let delayed = weighted_tau_after_epoch_boundary(
+        &lace,
+        3,
+        &old,
+        &new,
+        WeightedEpochBoundary {
+            effective_wave: 2,
+            ..boundary()
+        },
+        |wave| {
+            assert_ne!(wave, 1, "pre-activation wave evaluated during the new scan");
+            leader(wave)
+        },
+    )
+    .unwrap();
+    assert_eq!(delayed, (sealed.clone(), w0.identity.clone()));
+
     let (ordered, anchor) =
         weighted_tau_after_epoch_boundary(&lace, 3, &old, &new, boundary(), leader).unwrap();
     assert_eq!(anchor, w1.identity);

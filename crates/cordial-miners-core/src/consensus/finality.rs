@@ -343,13 +343,28 @@ where
 /// `latest_weighted_final_leader` and `Blocklace` checkpoints are scoped to a single
 /// active weight epoch. `trusted_checkpoint(FinalityRule::Weighted)` assumes the
 /// checkpoint was proven final under the active epoch's weights. When validator weights
-/// change across epochs, callers must use `weighted_tau_across_epoch_boundary` with
+/// change across epochs, callers must use `weighted_tau_after_epoch_boundary` with
 /// a `WeightedEpochBoundary` to validate finality across epoch boundaries, or re-initialize
 /// the DAG store.
 pub fn latest_weighted_final_leader<F>(
     blocklace: &Blocklace,
     wavelength: u64,
     bonds: &HashMap<NodeId, u64>,
+    leader_selection: F,
+) -> Option<BlockIdentity>
+where
+    F: Fn(u64) -> Option<NodeId> + Copy,
+{
+    latest_weighted_final_leader_from(blocklace, wavelength, bonds, 0, leader_selection)
+}
+
+/// Only evaluate waves governed by this snapshot. In particular, a pending
+/// cutover must not emit new-weight finality decisions for sealed waves.
+pub(super) fn latest_weighted_final_leader_from<F>(
+    blocklace: &Blocklace,
+    wavelength: u64,
+    bonds: &HashMap<NodeId, u64>,
+    first_wave: u64,
     leader_selection: F,
 ) -> Option<BlockIdentity>
 where
@@ -375,7 +390,7 @@ where
     // never carries results from one wave's leader into another's.
     let mut memo = WeightedRatificationMemo::default();
 
-    for wave in (0..=latest_wave).rev() {
+    for wave in (first_wave..=latest_wave).rev() {
         let Some(leader) =
             unique_leader_block_from_index(&rounds, wave, wavelength, leader_selection)
         else {

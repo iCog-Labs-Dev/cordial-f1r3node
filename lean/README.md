@@ -67,3 +67,9 @@ production Rust fixtures through `SlashingRef` and test schema and result
 mutations. They cover structural penalty transitions. Evidence authentication
 and the rating/blend/clamp pipeline remain outside this check. See the
 [versioned schema and trust boundary](../docs/lean/11-slashing-conformance.md).
+
+## PoR weight epochs
+
+Run `just weight-epoch-conformance` to compare Rust finality traces and
+complete τ outputs across one activation with the executable Lean model.
+See [the proof, recovery rules and fixture assumptions](../docs/lean/12-weight-epochs.md).

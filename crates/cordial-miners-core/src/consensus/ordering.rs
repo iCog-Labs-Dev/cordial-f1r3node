@@ -8,7 +8,7 @@ use crate::consensus::approval::{ApprovalMemo, approves_with_memo};
 use crate::consensus::cordiality::{ratifies, weighted_ratifies};
 use crate::consensus::finality::{
     FinalityRule, final_leader_for_wave, latest_final_leader, latest_weighted_final_leader,
-    leader_block_for_wave, weighted_final_leader_for_wave,
+    latest_weighted_final_leader_from, leader_block_for_wave, weighted_final_leader_for_wave,
 };
 use crate::consensus::round::depth;
 use crate::consensus::wave::wave_of_round;
@@ -851,17 +851,15 @@ where
         return Err(WeightedEpochError::PrefixMismatch);
     }
 
-    let Some(latest_leader) =
-        latest_weighted_final_leader(blocklace, wavelength, new_bonds, leader_selection)
-    else {
+    let Some(latest_leader) = latest_weighted_final_leader_from(
+        blocklace,
+        wavelength,
+        new_bonds,
+        boundary.effective_wave,
+        leader_selection,
+    ) else {
         return Ok((old_prefix, boundary.final_leader.clone()));
     };
-    let latest_wave = depth(blocklace, &latest_leader)
-        .and_then(|round| wave_of_round(round, wavelength))
-        .ok_or(WeightedEpochError::LeaderOutsideBoundary)?;
-    if latest_wave < boundary.effective_wave {
-        return Ok((old_prefix, boundary.final_leader.clone()));
-    }
 
     let mut state = TauState {
         emitted: old_prefix.iter().cloned().collect(),

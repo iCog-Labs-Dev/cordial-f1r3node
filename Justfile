@@ -56,6 +56,9 @@ ci:
 slashing-conformance:
     bash scripts/slashing_conformance.sh
 
+weight-epoch-conformance:
+    bash scripts/weight_epoch_conformance.sh
+
 lean-build:
     cd lean && lake build
 

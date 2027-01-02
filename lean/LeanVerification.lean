@@ -16,6 +16,7 @@ import LeanVerification.SlashingRefExamples
 import LeanVerification.Approval
 import LeanVerification.Finality
 import LeanVerification.Ordering
+import LeanVerification.WeightEpoch
 import LeanVerification.CompatibleViews
 import LeanVerification.CompatibleViewsExamples
 import LeanVerification.CMRef
