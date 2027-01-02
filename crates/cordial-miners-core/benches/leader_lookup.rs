@@ -200,21 +200,33 @@ fn verify_certificate(
     }
 }
 
+struct LookupWorkloadSettings<'a> {
+    group_id: &'a str,
+    label: &'a str,
+    parameter: &'a str,
+    fixture_parameters: serde_json::Value,
+    measurement_settings: MeasurementSettings,
+    include_cold: bool,
+}
+
 fn bench_lookup_warm_cold<B, F, R>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     fixture: &OnceCell<LookupFixture>,
-    group_id: &str,
-    label: &str,
-    parameter: &str,
-    fixture_parameters: serde_json::Value,
-    settings: MeasurementSettings,
-    include_cold: bool,
+    workload: LookupWorkloadSettings<'_>,
     build: B,
     timed: F,
 ) where
     B: Fn() -> LookupFixture,
     F: Fn(&Blocklace, &LookupFixture) -> R,
 {
+    let LookupWorkloadSettings {
+        group_id,
+        label,
+        parameter,
+        fixture_parameters,
+        measurement_settings,
+        include_cold,
+    } = workload;
     let warm_value = format!("{parameter}_warm");
     record_workload(
         group_id,
@@ -222,7 +234,7 @@ fn bench_lookup_warm_cold<B, F, R>(
         &warm_value,
         fixture_parameters.clone(),
         "Iter",
-        settings,
+        measurement_settings,
     );
     group.bench_function(BenchmarkId::new(label, format!("{parameter}_warm")), |b| {
         let fixture = fixture.get_or_init(&build);
@@ -237,7 +249,7 @@ fn bench_lookup_warm_cold<B, F, R>(
             &cold_value,
             fixture_parameters,
             &format!("{batch_size:?}"),
-            settings,
+            measurement_settings,
         );
         group.bench_function(BenchmarkId::new(label, format!("{parameter}_cold")), |b| {
             let fixture = fixture.get_or_init(&build);
@@ -490,12 +502,14 @@ fn bench_lookup_distributions(c: &mut Criterion) {
                 bench_lookup_warm_cold(
                     &mut group,
                     &fixture,
-                    group_id,
-                    &label,
-                    &parameter,
-                    fixture_parameters,
-                    settings,
-                    include_cold,
+                    LookupWorkloadSettings {
+                        group_id,
+                        label: &label,
+                        parameter: &parameter,
+                        fixture_parameters,
+                        measurement_settings: settings,
+                        include_cold,
+                    },
                     move || full_fixture(validators, waves, distribution),
                     move |dag, fixture| {
                         black_box(latest_weighted_final_leader(
@@ -539,12 +553,14 @@ fn bench_lookup_unweighted(c: &mut Criterion) {
             bench_lookup_warm_cold(
                 &mut group,
                 &fixture,
-                group_id,
-                "latest_final_leader",
-                &parameter,
-                fixture_parameters,
-                settings,
-                include_cold,
+                LookupWorkloadSettings {
+                    group_id,
+                    label: "latest_final_leader",
+                    parameter: &parameter,
+                    fixture_parameters,
+                    measurement_settings: settings,
+                    include_cold,
+                },
                 move || full_fixture(validators, waves, Distribution::Uniform),
                 move |dag, _fixture| {
                     black_box(latest_final_leader(
@@ -594,12 +610,14 @@ fn bench_lookup_by_wave(c: &mut Criterion) {
                 bench_lookup_warm_cold(
                     &mut group,
                     &fixture,
-                    group_id,
-                    "leader_block_for_wave",
-                    &parameter,
-                    fixture_parameters.clone(),
-                    settings,
-                    false,
+                    LookupWorkloadSettings {
+                        group_id,
+                        label: "leader_block_for_wave",
+                        parameter: &parameter,
+                        fixture_parameters: fixture_parameters.clone(),
+                        measurement_settings: settings,
+                        include_cold: false,
+                    },
                     move || wave_fixture(validators, waves, wave),
                     move |dag, _fixture| {
                         black_box(leader_block_for_wave(dag, wave_u64, 3, leader_selection))
@@ -608,12 +626,14 @@ fn bench_lookup_by_wave(c: &mut Criterion) {
                 bench_lookup_warm_cold(
                     &mut group,
                     &fixture,
-                    group_id,
-                    "weighted_final_leader_for_wave",
-                    &parameter,
-                    fixture_parameters.clone(),
-                    settings,
-                    include_cold,
+                    LookupWorkloadSettings {
+                        group_id,
+                        label: "weighted_final_leader_for_wave",
+                        parameter: &parameter,
+                        fixture_parameters: fixture_parameters.clone(),
+                        measurement_settings: settings,
+                        include_cold,
+                    },
                     move || wave_fixture(validators, waves, wave),
                     move |dag, fixture| {
                         black_box(weighted_final_leader_for_wave(
@@ -628,12 +648,14 @@ fn bench_lookup_by_wave(c: &mut Criterion) {
                 bench_lookup_warm_cold(
                     &mut group,
                     &fixture,
-                    group_id,
-                    "is_weighted_final_leader",
-                    &parameter,
-                    fixture_parameters.clone(),
-                    settings,
-                    include_cold,
+                    LookupWorkloadSettings {
+                        group_id,
+                        label: "is_weighted_final_leader",
+                        parameter: &parameter,
+                        fixture_parameters: fixture_parameters.clone(),
+                        measurement_settings: settings,
+                        include_cold,
+                    },
                     move || wave_fixture(validators, waves, wave),
                     move |dag, fixture| {
                         let candidate = fixture.leader.as_ref().expect("wave leader fixture");
@@ -649,12 +671,14 @@ fn bench_lookup_by_wave(c: &mut Criterion) {
                 bench_lookup_warm_cold(
                     &mut group,
                     &fixture,
-                    group_id,
-                    "weighted_final_leader_certificate",
-                    &parameter,
-                    fixture_parameters,
-                    settings,
-                    include_cold,
+                    LookupWorkloadSettings {
+                        group_id,
+                        label: "weighted_final_leader_certificate",
+                        parameter: &parameter,
+                        fixture_parameters,
+                        measurement_settings: settings,
+                        include_cold,
+                    },
                     move || wave_fixture(validators, waves, wave),
                     move |dag, fixture| {
                         let candidate = fixture.leader.as_ref().expect("wave leader fixture");
@@ -698,12 +722,14 @@ fn bench_lookup_scan_depth(c: &mut Criterion) {
             bench_lookup_warm_cold(
                 &mut group,
                 &lagging,
-                group_id,
-                "latest_weighted_final_leader_lagging",
-                &parameter,
-                lagging_parameters,
-                settings,
-                include_cold,
+                LookupWorkloadSettings {
+                    group_id,
+                    label: "latest_weighted_final_leader_lagging",
+                    parameter: &parameter,
+                    fixture_parameters: lagging_parameters,
+                    measurement_settings: settings,
+                    include_cold,
+                },
                 move || lagging_fixture(validators, tail_waves),
                 move |dag, fixture| {
                     black_box(latest_weighted_final_leader(
@@ -727,12 +753,14 @@ fn bench_lookup_scan_depth(c: &mut Criterion) {
             bench_lookup_warm_cold(
                 &mut group,
                 &newest,
-                group_id,
-                "latest_weighted_final_leader_newest",
-                &parameter,
-                newest_parameters,
-                settings,
-                include_cold,
+                LookupWorkloadSettings {
+                    group_id,
+                    label: "latest_weighted_final_leader_newest",
+                    parameter: &parameter,
+                    fixture_parameters: newest_parameters,
+                    measurement_settings: settings,
+                    include_cold,
+                },
                 move || newest_fixture(validators, tail_waves),
                 move |dag, fixture| {
                     black_box(latest_weighted_final_leader(
@@ -776,12 +804,14 @@ fn bench_lookup_scenarios(c: &mut Criterion) {
             bench_lookup_warm_cold(
                 &mut group,
                 &fixture,
-                group_id,
-                "latest_weighted_final_leader",
-                &parameter,
-                fixture_parameters.clone(),
-                settings,
-                include_cold,
+                LookupWorkloadSettings {
+                    group_id,
+                    label: "latest_weighted_final_leader",
+                    parameter: &parameter,
+                    fixture_parameters: fixture_parameters.clone(),
+                    measurement_settings: settings,
+                    include_cold,
+                },
                 move || scenario_fixture(scenario, validators),
                 move |dag, fixture| {
                     black_box(latest_weighted_final_leader(
@@ -795,12 +825,14 @@ fn bench_lookup_scenarios(c: &mut Criterion) {
             bench_lookup_warm_cold(
                 &mut group,
                 &fixture,
-                group_id,
-                "leader_block_for_wave",
-                &parameter,
-                fixture_parameters,
-                settings,
-                false,
+                LookupWorkloadSettings {
+                    group_id,
+                    label: "leader_block_for_wave",
+                    parameter: &parameter,
+                    fixture_parameters,
+                    measurement_settings: settings,
+                    include_cold: false,
+                },
                 move || scenario_fixture(scenario, validators),
                 move |dag, _fixture| black_box(leader_block_for_wave(dag, 0, 3, leader_selection)),
             );
