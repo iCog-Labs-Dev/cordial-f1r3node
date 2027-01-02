@@ -15,6 +15,51 @@ use criterion::{
 };
 use std::{hint::black_box, time::Duration};
 
+const SIGNATURE_BYTES: usize = 70;
+
+#[derive(Clone, Copy)]
+struct MeasurementSettings {
+    sample_size: Option<usize>,
+    warm_up_time: Option<Duration>,
+    measurement_time: Option<Duration>,
+}
+
+fn por_config_parameters(config: &PorConfig) -> serde_json::Value {
+    serde_json::json!({
+        "scale": config.scale,
+        "initial_reputation": config.initial_reputation,
+        "liquid_rank_alpha": config.liquid_rank_alpha,
+        "minimum_rating": config.minimum_rating,
+        "maximum_rating": config.maximum_rating,
+        "missing_entry_policy": format!("{:?}", config.missing_entry_policy),
+        "correlation_threshold": config.correlation_threshold,
+        "base_slash_penalty": config.base_slash_penalty,
+        "inactivity_decay_gamma": config.inactivity_decay_gamma,
+    })
+}
+
+fn record_workload(
+    group_id: &str,
+    function_id: &str,
+    value_str: Option<&str>,
+    fixture: serde_json::Value,
+    batching: &str,
+    settings: MeasurementSettings,
+) {
+    cordial_miners_core::bench_support::record_workload_configuration(
+        group_id,
+        function_id,
+        value_str,
+        fixture,
+        cordial_miners_core::bench_support::WorkloadMeasurementSettings {
+            sample_size: settings.sample_size,
+            warm_up_time: settings.warm_up_time,
+            measurement_time: settings.measurement_time,
+            batching_mode: Some(batching.to_owned()),
+        },
+    );
+}
+
 // Emit one offset at a time, so batching has to reorder the input. Each
 // recipient gets distinct peers, with either all high scores or one high score.
 fn ratings(n: usize, degree: usize, skewed: bool, config: &PorConfig) -> Vec<RatingRecord> {
@@ -32,7 +77,7 @@ fn ratings(n: usize, degree: usize, skewed: bool, config: &PorConfig) -> Vec<Rat
                 support::node((recipient + offset) % n),
                 support::node(recipient),
                 score,
-                vec![1; 70],
+                vec![1; SIGNATURE_BYTES],
             ));
         }
     }
@@ -45,6 +90,7 @@ fn bench_ratings(
     config: &PorConfig,
     degree: usize,
     skewed: bool,
+    settings: MeasurementSettings,
 ) {
     let n = previous.values.len();
     let distribution = if skewed { "skewed" } else { "uniform" };
@@ -105,13 +151,49 @@ fn bench_ratings(
     }
 
     group.throughput(Throughput::Elements(records.len() as u64));
+    let fixture_parameters = serde_json::json!({
+        "por_config": por_config_parameters(config),
+        "participants": n,
+        "degree": degree,
+        "distribution": distribution,
+        "rating_count": records.len(),
+        "signature_bytes": SIGNATURE_BYTES,
+        "initial_reputation": config.initial_reputation,
+        "minimum_rating": config.minimum_rating,
+        "maximum_rating": config.maximum_rating,
+        "config_scale": config.scale,
+    });
+    let batch_size = BatchSize::LargeInput;
+    record_workload(
+        "por",
+        "rating_batch",
+        Some(&case),
+        fixture_parameters.clone(),
+        &format!("{batch_size:?}"),
+        settings,
+    );
     group.bench_function(BenchmarkId::new("rating_batch", &case), |b| {
         b.iter_batched(
             || records.clone(),
             |input| build_rating_batch(1, input, config).expect("batch"),
-            BatchSize::LargeInput,
+            batch_size,
         )
     });
+    for function_id in [
+        "rating_matrix",
+        "normalization",
+        "liquid_rank",
+        "transition_replay",
+    ] {
+        record_workload(
+            "por",
+            function_id,
+            Some(&case),
+            fixture_parameters.clone(),
+            "Iter",
+            settings,
+        );
+    }
     group.bench_function(BenchmarkId::new("rating_matrix", &case), |b| {
         b.iter(|| build_rating_matrix(&batch).expect("matrix"))
     });
@@ -132,6 +214,7 @@ fn bench_inactivity(
     group: &mut BenchmarkGroup<'_, WallTime>,
     previous: &ReputationVector,
     config: &PorConfig,
+    settings: MeasurementSettings,
 ) -> ReputationVector {
     let n = previous.values.len();
     let active = n - n / 10;
@@ -165,6 +248,28 @@ fn bench_inactivity(
     }
 
     group.throughput(Throughput::Elements(records.len() as u64));
+    let fixture_parameters = serde_json::json!({
+        "por_config": por_config_parameters(config),
+        "participants": n,
+        "active_participants": active,
+        "inactive_participants": n - active,
+        "degree": 4,
+        "distribution": "skewed",
+        "rating_count": records.len(),
+        "missed_rounds": 1,
+        "initial_reputation": config.initial_reputation,
+        "inactivity_decay_gamma": config.inactivity_decay_gamma,
+    });
+    for function_id in ["carry_forward_replay", "inactivity_replay"] {
+        record_workload(
+            "por",
+            function_id,
+            Some(&n.to_string()),
+            fixture_parameters.clone(),
+            "Iter",
+            settings,
+        );
+    }
     group.bench_function(BenchmarkId::new("carry_forward_replay", n), |b| {
         b.iter(|| replay(None))
     });
@@ -181,6 +286,8 @@ fn bench_state(
     group: &mut BenchmarkGroup<'_, WallTime>,
     previous: &ReputationVector,
     next: &ReputationVector,
+    config: &PorConfig,
+    settings: MeasurementSettings,
 ) {
     let n = previous.values.len();
     let validators: Vec<_> = (0..n).map(support::node).collect();
@@ -212,11 +319,48 @@ fn bench_state(
     }
 
     group.throughput(Throughput::Elements(n as u64));
+    let fixture_parameters = serde_json::json!({
+        "por_config": por_config_parameters(config),
+        "participants": n,
+        "initial_reputation": previous.values[0].reputation,
+        "updated_round": next.round,
+        "ejected_validator_index": 0,
+        "membership_count": validators.len(),
+        "previous_values": previous.values.iter().map(|entry| serde_json::json!({
+            "reputation": entry.reputation,
+            "retained_reputation": entry.retained_reputation,
+            "is_excluded": entry.is_excluded,
+        })).collect::<Vec<_>>(),
+        "updated_values": next.values.iter().map(|entry| serde_json::json!({
+            "reputation": entry.reputation,
+            "retained_reputation": entry.retained_reputation,
+            "is_excluded": entry.is_excluded,
+        })).collect::<Vec<_>>(),
+    });
+    let batch_size = BatchSize::LargeInput;
+    record_workload(
+        "por",
+        "apply_reputation_vector",
+        Some(&n.to_string()),
+        fixture_parameters.clone(),
+        &format!("{batch_size:?}"),
+        settings,
+    );
+    for function_id in ["reputation_weights", "authorized_validator_weights"] {
+        record_workload(
+            "por",
+            function_id,
+            Some(&n.to_string()),
+            fixture_parameters.clone(),
+            "Iter",
+            settings,
+        );
+    }
     group.bench_function(BenchmarkId::new("apply_reputation_vector", n), |b| {
         b.iter_batched(
             || (state.clone(), next.clone()),
             |(state, vector)| update(state, vector),
-            BatchSize::LargeInput,
+            batch_size,
         )
     });
     group.bench_function(BenchmarkId::new("reputation_weights", n), |b| {
@@ -229,11 +373,49 @@ fn bench_state(
 
 fn bench_penalties(c: &mut Criterion) {
     let config = PorConfig::default();
-    let mut group = c.benchmark_group("por/penalties");
-    group.measurement_time(Duration::from_secs(2));
+    let group_id = "por/penalties";
+    let mut group = c.benchmark_group(group_id);
+    let settings = MeasurementSettings {
+        sample_size: None,
+        warm_up_time: None,
+        measurement_time: Some(Duration::from_secs(2)),
+    };
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({
+            "por_config": {
+                "scale": config.scale,
+                "initial_reputation": config.initial_reputation,
+                "liquid_rank_alpha": config.liquid_rank_alpha,
+                "minimum_rating": config.minimum_rating,
+                "maximum_rating": config.maximum_rating,
+                "missing_entry_policy": format!("{:?}", config.missing_entry_policy),
+                "correlation_threshold": config.correlation_threshold,
+                "base_slash_penalty": config.base_slash_penalty,
+                "inactivity_decay_gamma": config.inactivity_decay_gamma,
+            },
+        }),
+        None,
+        None,
+        Some(Duration::from_secs(2)),
+    );
     // At the default 30% threshold the slash is 25%. Just above it the
     // offender loses the full balance. Keep these scalar inputs opaque.
     for (case, weight, retained) in [("base", 30, 150_000_000), ("full", 31, 0)] {
+        record_workload(
+            group_id,
+            "slash",
+            Some(case),
+            serde_json::json!({
+                "por_config": por_config_parameters(&config),
+                "offender_weight": weight,
+                "total_weight": 100,
+                "retained_reputation": retained,
+            }),
+            "Iter",
+            settings,
+        );
         let slash = || {
             let ratio = compute_slash_penalty(black_box(weight), 100, &config).expect("tier");
             apply_slash_to_reputation(black_box(config.initial_reputation), ratio, &config)
@@ -245,30 +427,69 @@ fn bench_penalties(c: &mut Criterion) {
     let decay =
         || apply_inactivity_decay(black_box(config.initial_reputation), &config).expect("decay");
     assert_eq!(decay(), 198_000_000);
+    record_workload(
+        group_id,
+        "inactivity_decay",
+        None,
+        serde_json::json!({
+            "por_config": por_config_parameters(&config),
+            "input_reputation": config.initial_reputation,
+        }),
+        "Iter",
+        settings,
+    );
     group.bench_function("inactivity_decay", |b| b.iter(decay));
     group.finish();
 }
 
 fn bench_reputation(c: &mut Criterion) {
     let config = PorConfig::default();
-    let mut group = c.benchmark_group("por");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
-    for n in support::sizes(&[10, 100], &[10, 100, 1_000]) {
+    let sizes = support::sizes(&[10, 100], &[10, 100, 1_000]);
+    let degree = 4;
+    let group_id = "por";
+    let mut group = c.benchmark_group(group_id);
+    let settings = MeasurementSettings {
+        sample_size: Some(20),
+        warm_up_time: None,
+        measurement_time: Some(Duration::from_secs(2)),
+    };
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({
+            "participant_counts": sizes,
+            "degree": degree,
+            "por_config": {
+                "scale": config.scale,
+                "initial_reputation": config.initial_reputation,
+                "liquid_rank_alpha": config.liquid_rank_alpha,
+                "minimum_rating": config.minimum_rating,
+                "maximum_rating": config.maximum_rating,
+                "missing_entry_policy": format!("{:?}", config.missing_entry_policy),
+                "correlation_threshold": config.correlation_threshold,
+                "base_slash_penalty": config.base_slash_penalty,
+                "inactivity_decay_gamma": config.inactivity_decay_gamma,
+            },
+        }),
+        settings.sample_size,
+        settings.warm_up_time,
+        settings.measurement_time,
+    );
+    for n in sizes {
         let previous = ReputationVector {
             round: 0,
             values: (0..n)
                 .map(|i| ReputationEntry::new(support::node(i), config.initial_reputation))
                 .collect(),
         };
-        bench_ratings(&mut group, &previous, &config, 4, false);
-        bench_ratings(&mut group, &previous, &config, 4, true);
+        bench_ratings(&mut group, &previous, &config, degree, false, settings);
+        bench_ratings(&mut group, &previous, &config, degree, true, settings);
         // Keep all-to-all inputs bounded even when large mode adds 1,000 nodes.
         if n <= 100 {
-            bench_ratings(&mut group, &previous, &config, n - 1, true);
+            bench_ratings(&mut group, &previous, &config, n - 1, true, settings);
         }
-        let next = bench_inactivity(&mut group, &previous, &config);
-        bench_state(&mut group, &previous, &next);
+        let next = bench_inactivity(&mut group, &previous, &config, settings);
+        bench_state(&mut group, &previous, &next, &config, settings);
     }
     group.finish();
 }

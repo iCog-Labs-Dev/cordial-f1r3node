@@ -35,8 +35,15 @@ to `dev` and `main` and on pushes to `main`. Pushes do not start statistical run
 3. Click **Run workflow**. One Ubuntu 24.04 job measures the baseline first,
    then the candidate, with Rust `nightly-2026-02-09` and the same pinned
    `f1r3node-rust` revision. Each suite gets a fresh Cargo target directory.
-4. Open the run summary and download `criterion-<group>-<run ID>-<attempt>`
-   under **Artifacts** within 90 days. Extract the archive before opening HTML.
+4. Use the **Download benchmark reports and raw results** link in the run
+   summary, or download `criterion-<group>-<run ID>-<attempt>` under
+   **Artifacts** within 90 days. Extract the archive before opening HTML.
+   Links inside the extracted Markdown and HTML reports are relative to the
+   archive root; the run summary links to the artifact download rather than
+   treating those archive-relative paths as hosted files.
+   The upload runs after failures and retains generated diagnostics when
+   available. If setup fails before `results/` exists, upload warns and the run
+   summary reports that no artifact is available without replacing the failure.
 
 `run.json` lists the revisions, workload selection, runner image and workflow
 run. Each `candidate/<suite>/` and optional `baseline/<suite>/` contains
@@ -44,14 +51,100 @@ run. Each `candidate/<suite>/` and optional `baseline/<suite>/` contains
 `criterion/report/index.html` for the suite or inspect individual cases under
 `criterion/**/new/`. The core memory probe writes its results to the log only.
 If a benchmark fails, the workflow still attempts to upload partial results.
+The `harness-config/<package>/<target>.jsonl` files retain configuration
+records by actual Cargo benchmark target. Each suite directory also contains
+`workload-config.json`, whose `target_coverage` lists the dynamically planned
+targets from Cargo metadata. Every planned target must have a successful run
+record and emit workload or standalone configuration metadata. Missing,
+malformed, or empty target plans make the suite incomplete; legacy outputs
+without a target plan are not accepted as complete runs.
 
-For two commits, open `comparison.md` at the archive root. It matches full
-Criterion IDs within each suite and compares median iteration times in
-nanoseconds. A change from 100 ns to 110 ns is +10% (slower). Added and
-removed IDs have no percentage. Check that inputs and timing boundaries still
-match before interpreting a change. Runner noise and execution order can affect
-results. Until noise has been measured, latency differences are informational
-and never fail the job. Build, fixture and measurement errors still fail it.
+The `workloads` section is keyed by Criterion `full_id`, with a SHA-256
+fingerprint over Criterion identity/throughput, fixture mode, configured
+measurement CLI options, saved sampling metadata, and the harness record.
+Per-workload records are matched by `(group_id, function_id, value_str)`; the
+parameter-only `tau_ordering/xsort` IDs use a null function ID plus their
+value. Every emitted Criterion workload must have exactly one matching record,
+and orphaned workload records make the suite incomplete. Records include
+fixture parameters, batching/iteration mode, and effective group measurement
+settings. They cover all ten core Criterion targets, PoR reputation, adapter
+PoR checkpoint, and weight-epoch. Runner, hardware, and toolchain metadata
+remain separate from the workload fingerprint.
+
+The non-Criterion `tau_ordering_memory` target is stored separately in the
+manifest's `standalone` section. It records the effective wave and fork inputs,
+graph shape, and one-shot wall-clock/allocator/RSS method; it is not a Criterion
+comparison workload. Group-level records are never used as workload fallbacks.
+Criterion 0.5.1 does not save group-local warm-up or measurement durations in
+its result files, so those settings are captured directly from the harness.
+
+Every run publishes `summary.md` as an artifact and writes the workload table
+to the GitHub Actions step summary. A candidate-only run reports median values
+and configuration fingerprints; a two-commit run also writes `comparison.md`
+at the archive root with the same comparison records as `comparison.html`.
+Pairwise tables show a readable workload label and its complete Criterion ID,
+baseline and candidate medians, absolute and percentage changes, fingerprints,
+status, and links to artifacts under the correct baseline or candidate run.
+
+The comparison run also produces `comparison.html`, with baseline and candidate
+fingerprints and explicit reasons for non-comparability. Changed or missing
+fingerprints/workloads and failed or incomplete suites show no calculated
+difference or percentage. Matching measurements are classified as improvements
+(lower/faster latency), regressions (higher/slower latency), or no change in both
+the Markdown and HTML comparison tables.
+
+Comparisons match full Criterion IDs within each suite and show differences
+only when both workload fingerprints are present and identical and both
+measurements are finite, non-negative values. A change from 100 ns to 110 ns is
++10 ns (+10%, regression/slower); a decrease is an improvement/faster. A zero
+baseline still has an absolute difference and direction, but its percentage is
+unavailable. Changed fingerprints are labeled `configuration
+changed`; missing workloads, fingerprints, or valid measurements are marked
+non-comparable and receive no difference or percentage. Unavailable or
+out-of-range percentages are omitted rather than rendered as non-finite values.
+If either suite failed or is incomplete, that suite remains excluded from
+comparison. Per-suite HTML reports display the full fingerprint and link to the
+workload configuration manifest so readers can verify what was measured.
+
+Comparison measurements remain nanoseconds internally. In the pairwise
+Markdown and HTML tables, baseline, candidate, and absolute difference use one
+appropriate unit per row (`ns`, `µs`, `ms`, or `s`), printed beside every value.
+Percentage change is displayed separately as a percentage. Values retain up to
+12 significant digits so small but real changes are not hidden by fixed decimal
+rounding. Status is explicit: **Improved (faster)**, **Regressed (slower)**,
+**Unchanged**, or **Non-comparable** with the reason. A zero-baseline row can
+still be improved or regressed by its absolute difference while its percentage
+is marked unavailable.
+
+The comparison report includes commit, run time, benchmark configuration,
+Rust toolchain and Cargo versions, runner, platform, and CPU details when
+recorded. Missing fields are shown as unavailable rather than inferred.
+Per-row artifact links are resolved from each run's existing files and remain
+role-scoped: Criterion HTML, raw estimates/samples and identity, run metadata,
+workload configuration, and target logs link to the baseline or candidate
+directory that produced them. The overview links remain available when a
+particular workload artifact is missing. Runner noise and execution order can
+affect results. Latency differences are informational and never fail the job.
+Build, fixture, coverage, and measurement errors still fail it.
+
+Pairwise reports group the original workload records into **Consensus**,
+**PoR reputation**, **PoR checkpoint integration**, and **PoR-to-Consensus
+end-to-end latency**. The last group contains only
+`weight_epoch/end_to_end/ratings_to_ordering` and
+`weight_epoch/end_to_end/ratings_to_new_finalization`; other weight-epoch
+measurements remain separate in an explicitly labeled appendix. The standalone
+`tau_ordering_memory` probe is excluded from Criterion aggregation. Grouping
+does not average or sum distinct workloads: each row retains its complete
+Criterion ID, median measurement, configuration fingerprints, and comparison
+status. Measurements are displayed in the selected per-workload unit while
+remaining nanoseconds internally.
+
+The **PoR checkpoint integration** and **weight_epoch** adapter benchmark
+categories have been validated using fixtures, but actual benchmark execution
+remains unverified. This is due to a pre-existing API mismatch in the sibling
+`f1r3node-rust` dependency. It is unrelated to the current benchmark-report
+changes; the report and fixture validation behavior should not be interpreted
+as live adapter measurements.
 
 ## Requirements and modes
 
@@ -509,10 +602,13 @@ the package-wide smoke command and adapter benchmark CI include it automatically
 ### Weight-epoch tables and charts
 
 A measuring run through the wrapper writes `weight_epoch_tables.md` from
-Criterion's `estimates.json` files. Criterion keeps old cases, so clear them first:
+Criterion's median estimates, in milliseconds. These tables do not include
+confidence intervals; use `report.html` or the linked Criterion estimates for
+the median confidence intervals. The optional charts show medians only. Old
+Criterion cases are excluded from each run's output, so the shared target tree
+does not need to be cleared before measuring.
 
 ```bash
-rm -rf target/criterion
 python3 scripts/benchmark.py --package cordial-f1r3node-adapter --bench weight_epoch --output weight-results
 ```
 
@@ -568,22 +664,52 @@ New benchmark IDs, including the #317 groups and `ratification` target, have no
 prior baseline. A baseline name alone does not identify the compiler/hardware;
 use the saved metadata as well.
 
+By default, the wrapper uses `--baseline-lenient base`: it compares against an
+existing `base` when present, but does not replace it. The wrapper copies only
+the requested named baseline into that run's `criterion/` directory. A missing
+strict `--baseline` causes Criterion to fail; `--baseline-lenient` continues
+without a matching baseline. To deliberately create or replace a named
+baseline, use `--save-baseline <name>`. The report records the requested baseline
+and how many baseline directories were found. Only successfully completed runs
+are merged back into the shared Criterion tree. Loaded comparison baselines are
+never copied back over shared baselines, and failed or interrupted results
+remain in their run directory.
+
 Each wrapper invocation creates `target/benchmark-runs/<UTC-time>-<id>/` with:
 
 - `metadata.json`: commit, dirty-tree state/diff fingerprint, hashes of untracked
   sources, sibling dependency commit/state, Rust/Cargo versions, machine/CPU/memory,
-  selected workloads/environment, exact commands and exit codes.
+  selected workloads/environment, GitHub runner metadata, exact commands and exit codes.
 - Per-target console logs and elapsed time/status, including interrupted targets.
-- For measurement runs, a copy of `target/criterion/`, including HTML, statistics and retained baselines.
-  This tree can contain older cases; logs identify workloads executed by this run.
-  Smoke runs retain metadata/logs only and skip copying existing Criterion reports.
+- `report.html`: a readable summary of this run's Criterion workloads, typical
+  median latency estimates and their median confidence intervals, with links to
+  detailed reports, estimates, logs, workload configuration fingerprints and
+  workflow run artifacts when available. A missing configuration manifest is
+  clearly marked as unverifiable for cross-run comparisons.
+- For measurement runs, `criterion/` contains this invocation's Criterion HTML,
+  estimates and samples, plus only the requested saved baseline copied from the
+  shared target directory. The report reads this run-scoped tree, so cached
+  results from earlier runs cannot appear as current measurements. Smoke runs
+  include the HTML summary but no Criterion measurements. Incomplete runs retain
+  useful metadata and completed case files, mark estimates as partial, omit the
+  comparison chart, and do not update shared Criterion results.
 
-The wrapper supports `CARGO_TARGET_DIR`; it records this setting and archives its
-Criterion directory. It does not support custom Criterion output-directory options.
-An externally set `CRITERION_HOME` must be unset when using this wrapper.
+The wrapper supports `CARGO_TARGET_DIR`; it records this setting, directs each
+Criterion invocation to the run-scoped report directory, and merges fresh output
+into the shared `target/criterion/` tree only after a successful run, for future
+Criterion baseline commands; that shared tree may retain older cases. Loaded
+comparison baselines are never copied back over shared baselines, and failed or
+interrupted results remain in their run directory. Criterion 0.5.1 uses
+`CRITERION_HOME` as its output-directory override; custom Criterion
+output-directory options are not supported. An externally set `CRITERION_HOME`
+must be unset when using this wrapper.
 Use a quiet, comparable environment and a pinned toolchain for comparisons.
-No automatic performance threshold is introduced. CI records results; performance
-gates should follow measured noise and an agreed regression policy.
+The HTML report and comparison workflow use Criterion's median estimate; the
+weight-epoch tables also use medians, but show milliseconds rather than
+nanoseconds. Compare like-for-like workload IDs, fixtures, hardware, and toolchain.
+Incomplete runs are not valid full-run comparisons. No automatic performance
+threshold is introduced. CI records results; performance gates should follow
+measured noise and an agreed regression policy.
 
 ## PR validation evidence
 

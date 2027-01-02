@@ -124,15 +124,33 @@ fn build_wide_dag(num_validators: usize, rounds: usize) -> (Blocklace, BlockIden
 fn bench_observe_linear_chain(c: &mut Criterion) {
     let sizes = support::sizes(&[100, 1_000], &[100, 1_000]);
 
-    let mut group = c.benchmark_group("dag_traversal/observe_linear");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let group_id = "dag_traversal/observe_linear";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"sizes": sizes}),
+        Some(20),
+        None,
+        Some(Duration::from_secs(2)),
+    );
 
     for n in sizes {
         let (blocklace, _, tip) = build_linear_chain(n);
         assert_eq!(blocklace.dom().len(), n);
         assert_eq!(blocklace.observe(&tip).len(), n);
 
+        let function_id = format!("depth_{n}");
+        cordial_miners_core::record_benchmark_workload!(
+            group_id,
+            &function_id,
+            Some(""),
+            serde_json::json!({"fixture": "linear_chain", "block_count": n}),
+            "Iter",
+            Some(20),
+            None,
+            Some(Duration::from_secs(2)),
+        );
         group.bench_with_input(
             BenchmarkId::new(format!("depth_{n}"), ""),
             &tip,
@@ -148,15 +166,42 @@ fn bench_observe_wide_dag(c: &mut Criterion) {
     let validator_counts = support::sizes(&[4, 10, 50], &[4, 10, 50]);
     const ROUNDS: usize = 10;
 
-    let mut group = c.benchmark_group("dag_traversal/observe_wide_dag");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let group_id = "dag_traversal/observe_wide_dag";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"validator_counts": validator_counts, "rounds": ROUNDS}),
+        Some(20),
+        None,
+        Some(Duration::from_secs(2)),
+    );
 
     for v in validator_counts {
         let (blocklace, tip) = build_wide_dag(v, ROUNDS);
         assert_eq!(blocklace.dom().len(), v * (ROUNDS + 1));
         assert_eq!(blocklace.observe(&tip).len(), v * ROUNDS + 1);
 
+        let function_id = format!(
+            "validators_{v}_layers_{}_blocks_{}",
+            ROUNDS + 1,
+            v * (ROUNDS + 1)
+        );
+        cordial_miners_core::record_benchmark_workload!(
+            group_id,
+            &function_id,
+            Some(""),
+            serde_json::json!({
+                "fixture": "wide_dag",
+                "validators": v,
+                "rounds": ROUNDS + 1,
+                "block_count": v * (ROUNDS + 1),
+            }),
+            "Iter",
+            Some(20),
+            None,
+            Some(Duration::from_secs(2)),
+        );
         group.bench_with_input(
             BenchmarkId::new(
                 format!(
@@ -178,15 +223,40 @@ fn bench_observe_wide_dag(c: &mut Criterion) {
 fn bench_precedes_reachability(c: &mut Criterion) {
     let sizes = support::sizes(&[100, 1_000], &[100, 1_000]);
 
-    let mut group = c.benchmark_group("dag_traversal/precedes");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let group_id = "dag_traversal/precedes";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"sizes": sizes}),
+        Some(20),
+        None,
+        Some(Duration::from_secs(2)),
+    );
 
     for n in sizes {
         let (blocklace, root, tip) = build_linear_chain(n);
         assert!(blocklace.precedes(&root, &tip));
         assert!(!blocklace.precedes(&tip, &root));
 
+        for function_id in [
+            format!("ancestor_query_n{n}"),
+            format!("non_ancestor_query_n{n}"),
+        ] {
+            cordial_miners_core::record_benchmark_workload!(
+                group_id,
+                &function_id,
+                Some(""),
+                serde_json::json!({
+                    "fixture": "linear_chain",
+                    "block_count": n,
+                }),
+                "Iter",
+                Some(20),
+                None,
+                Some(Duration::from_secs(2)),
+            );
+        }
         group.bench_with_input(
             BenchmarkId::new(format!("ancestor_query_n{n}"), ""),
             &(),
@@ -209,14 +279,32 @@ fn bench_precedes_reachability(c: &mut Criterion) {
 fn bench_is_closed_invariant(c: &mut Criterion) {
     let sizes = support::sizes(&[100, 1_000], &[100, 1_000]);
 
-    let mut group = c.benchmark_group("dag_traversal/is_closed");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
+    let group_id = "dag_traversal/is_closed";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"sizes": sizes}),
+        Some(20),
+        None,
+        Some(Duration::from_secs(2)),
+    );
 
     for n in sizes {
         let (blocklace, _, _) = build_linear_chain(n);
         assert!(blocklace.is_closed());
 
+        let function_id = format!("n{n}");
+        cordial_miners_core::record_benchmark_workload!(
+            group_id,
+            &function_id,
+            Some(""),
+            serde_json::json!({"fixture": "linear_chain", "block_count": n}),
+            "Iter",
+            Some(20),
+            None,
+            Some(Duration::from_secs(2)),
+        );
         group.bench_with_input(
             BenchmarkId::new(format!("n{n}"), ""),
             &blocklace,

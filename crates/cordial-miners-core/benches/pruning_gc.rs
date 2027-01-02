@@ -9,10 +9,22 @@ use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_ma
 use std::time::Duration;
 
 fn bench_pruning(c: &mut Criterion) {
-    let mut group = c.benchmark_group("pruning_gc");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
-    for waves in support::sizes(&[3, 10], &[3, 10, 30]) {
+    let checkpoint_waves = support::sizes(&[3, 10], &[3, 10, 30]);
+    let growth_cycles = support::sizes(&[3], &[3, 10, 30]);
+    let group_id = "pruning_gc";
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({
+            "checkpoint_waves": checkpoint_waves,
+            "growth_cycles": growth_cycles,
+        }),
+        Some(20),
+        None,
+        Some(Duration::from_secs(2)),
+    );
+    for waves in checkpoint_waves {
         let layers = support::rounds(4, waves * 3 + 1);
         let blocks = support::flatten(&layers);
         let checkpoint_wave = waves / 2;
@@ -55,27 +67,40 @@ fn bench_pruning(c: &mut Criterion) {
                 "retained peer references protect history"
             );
             assert_eq!(report.retained_blocks, blocks.len());
-            group.bench_function(
-                BenchmarkId::new(
-                    if weighted {
-                        "checkpoint_after_weighted_finality_retained_references"
-                    } else {
-                        "prune_below_checkpoint_retained_references"
-                    },
-                    blocks.len(),
-                ),
-                |b| {
-                    b.iter_batched_ref(
-                        || support::insert_all(&blocks),
-                        apply,
-                        BatchSize::PerIteration,
-                    );
-                },
+            let function_id = if weighted {
+                "checkpoint_after_weighted_finality_retained_references"
+            } else {
+                "prune_below_checkpoint_retained_references"
+            };
+            let batch_size = BatchSize::PerIteration;
+            let batching_mode = format!("{batch_size:?}");
+            cordial_miners_core::record_benchmark_workload!(
+                group_id,
+                function_id,
+                Some(&blocks.len().to_string()),
+                serde_json::json!({
+                    "fixture": "rounds_with_retained_references",
+                    "validators": 4,
+                    "rounds": waves * 3 + 1,
+                    "block_count": blocks.len(),
+                    "payload_bytes": 256,
+                    "checkpoint_wave": checkpoint_wave,
+                    "weighted_finality": weighted,
+                    "wavelength": 3,
+                    "bond_per_validator": 100,
+                }),
+                &batching_mode,
+                Some(20),
+                None,
+                Some(Duration::from_secs(2)),
             );
+            group.bench_function(BenchmarkId::new(function_id, blocks.len()), |b| {
+                b.iter_batched_ref(|| support::insert_all(&blocks), apply, batch_size);
+            });
         }
     }
 
-    for cycles in support::sizes(&[3], &[3, 10, 30]) {
+    for cycles in growth_cycles {
         for reclaimable in [false, true] {
             let shape = if reclaimable {
                 "reclaimable"
@@ -152,16 +177,38 @@ fn bench_pruning(c: &mut Criterion) {
                 .iter()
                 .map(|id| checked.get(id).expect("retained").content.payload.len())
                 .sum();
+            let function_id = format!("growth_and_periodic_checkpoint_{shape}");
+            let batch_size = BatchSize::PerIteration;
+            let batching_mode = format!("{batch_size:?}");
+            cordial_miners_core::record_benchmark_workload!(
+                group_id,
+                &function_id,
+                Some(&cycles.to_string()),
+                serde_json::json!({
+                    "fixture": "periodic_checkpoint_growth",
+                    "shape": shape,
+                    "cycles": cycles,
+                    "validators": 4,
+                    "inserted_blocks": inserted,
+                    "retained_blocks": checked.dom().len(),
+                    "removed_blocks": removed,
+                    "retained_payload_bytes": payload_bytes,
+                    "payload_bytes_per_block": 256,
+                    "wavelength": 3,
+                    "bond_per_validator": 100,
+                }),
+                &batching_mode,
+                Some(20),
+                None,
+                Some(Duration::from_secs(2)),
+            );
             eprintln!(
                 "sustained fixture: shape={shape} cycles={cycles} inserted_blocks={inserted} removed_blocks={removed} retained_blocks={} retained_payload_bytes={payload_bytes}; excludes indexes and saved prefix memory",
                 checked.dom().len()
             );
-            group.bench_function(
-                BenchmarkId::new(format!("growth_and_periodic_checkpoint_{shape}"), cycles),
-                |b| {
-                    b.iter_batched_ref(Blocklace::new, run, BatchSize::PerIteration);
-                },
-            );
+            group.bench_function(BenchmarkId::new(function_id, cycles), |b| {
+                b.iter_batched_ref(Blocklace::new, run, batch_size);
+            });
         }
     }
     group.finish();

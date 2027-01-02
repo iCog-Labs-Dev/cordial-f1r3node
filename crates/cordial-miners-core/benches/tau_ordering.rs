@@ -63,20 +63,68 @@ fn distribution_name(distribution: Distribution) -> &'static str {
     }
 }
 
+#[derive(Clone, Copy)]
+struct MeasurementSettings {
+    sample_size: usize,
+    warm_up_time: Option<Duration>,
+    measurement_time: Duration,
+}
+
+fn record_workload(
+    group_id: &str,
+    function_id: Option<&str>,
+    value_str: &str,
+    fixture: serde_json::Value,
+    batching: &str,
+    settings: MeasurementSettings,
+) {
+    cordial_miners_core::bench_support::record_workload_configuration_for_identity(
+        group_id,
+        function_id,
+        Some(value_str),
+        fixture,
+        cordial_miners_core::bench_support::WorkloadMeasurementSettings {
+            sample_size: Some(settings.sample_size),
+            warm_up_time: settings.warm_up_time,
+            measurement_time: Some(settings.measurement_time),
+            batching_mode: Some(batching.to_owned()),
+        },
+    );
+}
+
 fn configure_matrix_group(
     group: &mut BenchmarkGroup<'_, WallTime>,
+    group_id: &str,
     validators: usize,
     waves: usize,
-) {
+) -> MeasurementSettings {
     let routine = !support::large();
     let heavy = validators > 10 || waves >= 3;
-    group.sample_size(if routine || heavy { 10 } else { 20 });
-    if routine {
-        group.measurement_time(Duration::from_millis(250));
-        group.warm_up_time(Duration::from_millis(250));
+    let sample_size = if routine || heavy { 10 } else { 20 };
+    let warm_up_time = if routine {
+        Some(Duration::from_millis(250))
     } else {
-        group.measurement_time(Duration::from_secs(2));
-    }
+        None
+    };
+    let measurement_time = if routine {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(2)
+    };
+    let settings = MeasurementSettings {
+        sample_size,
+        warm_up_time,
+        measurement_time,
+    };
+    cordial_miners_core::configure_benchmark_group!(
+        group,
+        group_id,
+        serde_json::json!({"validators": validators, "waves": waves}),
+        Some(settings.sample_size),
+        settings.warm_up_time,
+        Some(settings.measurement_time),
+    );
+    settings
 }
 
 struct SuffixFixture {
@@ -196,7 +244,8 @@ fn matrix_fixture(
 }
 
 fn bench_ordering_matrix(c: &mut Criterion) {
-    let mut group = c.benchmark_group("tau_ordering/matrix");
+    let group_id = "tau_ordering/matrix";
+    let mut group = c.benchmark_group(group_id);
     let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
     let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
     let distributions = if support::large() {
@@ -212,8 +261,30 @@ fn bench_ordering_matrix(c: &mut Criterion) {
         let leader_selection = support::rotating_leader(validators);
         let fault_bound = max_byzantine_faults(validators);
         for &waves in &wave_sets {
-            configure_matrix_group(&mut group, validators, waves);
+            let settings = configure_matrix_group(&mut group, group_id, validators, waves);
             let parameter = format!("w{waves}_v{validators}");
+            let uniform_weights = support::weights(Distribution::Uniform, validators);
+            let uniform_bond_weights: Vec<_> = (0..validators)
+                .map(|index| uniform_weights[&support::node(index)])
+                .collect();
+            record_workload(
+                group_id,
+                Some("tau_unweighted"),
+                &parameter,
+                serde_json::json!({
+                    "fixture": "ordering_matrix",
+                    "validators": validators,
+                    "waves": waves,
+                    "block_count": validators * waves * 3,
+                    "distribution": "uniform",
+                    "bond_weights": uniform_bond_weights,
+                    "wavelength": 3,
+                    "leader_selection": "rotating",
+                    "fault_bound": fault_bound,
+                }),
+                "Iter",
+                settings,
+            );
 
             let unweighted = OnceCell::new();
             group.bench_function(BenchmarkId::new("tau_unweighted", parameter.clone()), |b| {
@@ -239,6 +310,28 @@ fn bench_ordering_matrix(c: &mut Criterion) {
             for &distribution in &distributions {
                 let fixture = OnceCell::new();
                 let name = distribution_name(distribution);
+                let bonds = support::weights(distribution, validators);
+                let bond_weights: Vec<_> = (0..validators)
+                    .map(|index| bonds[&support::node(index)])
+                    .collect();
+                let fixture_parameters = serde_json::json!({
+                    "fixture": "ordering_matrix",
+                    "validators": validators,
+                    "waves": waves,
+                    "block_count": validators * waves * 3,
+                    "distribution": name,
+                    "bond_weights": bond_weights,
+                    "wavelength": 3,
+                    "leader_selection": "rotating",
+                });
+                record_workload(
+                    group_id,
+                    Some(&format!("weighted_tau_{name}")),
+                    &parameter,
+                    fixture_parameters.clone(),
+                    "Iter",
+                    settings,
+                );
                 group.bench_function(
                     BenchmarkId::new(format!("weighted_tau_{name}"), parameter.clone()),
                     |b| {
@@ -250,6 +343,14 @@ fn bench_ordering_matrix(c: &mut Criterion) {
                                 .expect("weighted ordering")
                         });
                     },
+                );
+                record_workload(
+                    group_id,
+                    Some(&format!("weighted_tau_with_cache_{name}_warm")),
+                    &parameter,
+                    fixture_parameters.clone(),
+                    "Iter",
+                    settings,
                 );
                 group.bench_function(
                     BenchmarkId::new(
@@ -274,6 +375,15 @@ fn bench_ordering_matrix(c: &mut Criterion) {
                         });
                     },
                 );
+                let cache_batch_size = BatchSize::PerIteration;
+                record_workload(
+                    group_id,
+                    Some(&format!("weighted_tau_with_cache_{name}_cold")),
+                    &parameter,
+                    fixture_parameters.clone(),
+                    &format!("{cache_batch_size:?}"),
+                    settings,
+                );
                 group.bench_function(
                     BenchmarkId::new(
                         format!("weighted_tau_with_cache_{name}_cold"),
@@ -296,9 +406,23 @@ fn bench_ordering_matrix(c: &mut Criterion) {
                                 )
                                 .expect("cold cached ordering")
                             },
-                            BatchSize::PerIteration,
+                            cache_batch_size,
                         );
                     },
+                );
+                record_workload(
+                    group_id,
+                    Some(&format!(
+                        "weighted_tau_suffix_with_cache_{name}_suffix_repeat"
+                    )),
+                    &parameter,
+                    serde_json::json!({
+                        "fixture": fixture_parameters.clone(),
+                        "extension_waves": 1,
+                        "timed": "suffix repeat",
+                    }),
+                    "Iter",
+                    settings,
                 );
                 group.bench_function(
                     BenchmarkId::new(
@@ -320,6 +444,19 @@ fn bench_ordering_matrix(c: &mut Criterion) {
                         });
                     },
                 );
+                let suffix_batch_size = BatchSize::PerIteration;
+                record_workload(
+                    group_id,
+                    Some(&format!("weighted_tau_suffix_with_cache_{name}_cold")),
+                    &parameter,
+                    serde_json::json!({
+                        "fixture": fixture_parameters.clone(),
+                        "extension_waves": 1,
+                        "timed": "cold suffix",
+                    }),
+                    &format!("{suffix_batch_size:?}"),
+                    settings,
+                );
                 group.bench_function(
                     BenchmarkId::new(
                         format!("weighted_tau_suffix_with_cache_{name}_cold"),
@@ -339,11 +476,26 @@ fn bench_ordering_matrix(c: &mut Criterion) {
                                     cache,
                                 )
                             },
-                            BatchSize::PerIteration,
+                            suffix_batch_size,
                         );
                     },
                 );
                 if support::large() || validators <= 4 {
+                    let incremental_batch_size = BatchSize::PerIteration;
+                    record_workload(
+                        group_id,
+                        Some(&format!(
+                            "weighted_tau_suffix_with_cache_{name}_incremental"
+                        )),
+                        &parameter,
+                        serde_json::json!({
+                            "fixture": fixture_parameters,
+                            "extension_waves": 1,
+                            "cache_state": "previous prefix cached before extension",
+                        }),
+                        &format!("{incremental_batch_size:?}"),
+                        settings,
+                    );
                     group.bench_function(
                         BenchmarkId::new(
                             format!("weighted_tau_suffix_with_cache_{name}_incremental"),
@@ -399,7 +551,7 @@ fn bench_ordering_matrix(c: &mut Criterion) {
                                 |(dag, cache)| {
                                     suffix_order(dag, &fixture.suffix, leader_selection, cache)
                                 },
-                                BatchSize::PerIteration,
+                                incremental_batch_size,
                             );
                         },
                     );
@@ -411,10 +563,27 @@ fn bench_ordering_matrix(c: &mut Criterion) {
 }
 
 fn bench_ordering(c: &mut Criterion) {
-    let mut group = c.benchmark_group("tau_ordering");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
-    for waves in support::sizes(&[1, 3], &[1, 3, 10]) {
+    let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
+    let group_id = "tau_ordering";
+    let mut group = c.benchmark_group(group_id);
+    let settings = MeasurementSettings {
+        sample_size: 20,
+        warm_up_time: None,
+        measurement_time: Duration::from_secs(2),
+    };
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({
+            "wave_sets": wave_sets,
+            "validators": 4,
+            "blocks_per_wave": 3,
+        }),
+        Some(settings.sample_size),
+        settings.warm_up_time,
+        Some(settings.measurement_time),
+    );
+    for waves in wave_sets {
         let layers = support::rounds(4, waves * 3 + 4);
         let blocks = support::flatten(&layers[..waves * 3]);
         let dag = support::insert_all(&blocks);
@@ -426,6 +595,35 @@ fn bench_ordering(c: &mut Criterion) {
         assert_eq!(anchor, layers[(waves - 1) * 3][(waves - 1) % 4].identity);
         let mut warm = OrderingCache::default();
         assert_eq!(cached(&dag, &bonds, &mut warm), expected);
+        let bond_weights: Vec<_> = (0..4).map(|index| bonds[&support::node(index)]).collect();
+        let fixture_parameters = serde_json::json!({
+            "fixture": "weighted_ordering",
+            "validators": 4,
+            "waves": waves,
+            "block_count": blocks.len(),
+            "wavelength": 3,
+            "bond_weights": bond_weights,
+            "leader_selection": "round_mod_four",
+        });
+        for function_id in ["weighted_tau", "cache_warm"] {
+            record_workload(
+                group_id,
+                Some(function_id),
+                &waves.to_string(),
+                fixture_parameters.clone(),
+                "Iter",
+                settings,
+            );
+        }
+        let cache_batch_size = BatchSize::SmallInput;
+        record_workload(
+            group_id,
+            Some("cache_cold"),
+            &waves.to_string(),
+            fixture_parameters.clone(),
+            &format!("{cache_batch_size:?}"),
+            settings,
+        );
         group.bench_function(BenchmarkId::new("weighted_tau", waves), |b| {
             b.iter(|| order(&dag, &bonds))
         });
@@ -436,7 +634,7 @@ fn bench_ordering(c: &mut Criterion) {
             b.iter_batched_ref(
                 OrderingCache::default,
                 |cache| cached(&dag, &bonds, cache),
-                BatchSize::SmallInput,
+                cache_batch_size,
             );
         });
 
@@ -446,6 +644,7 @@ fn bench_ordering(c: &mut Criterion) {
             "checkpoint_retained_references",
             "weight_change",
         ] {
+            let updated_weight = 200;
             let prepare = || {
                 let mut next = support::insert_all(&blocks);
                 let mut cache = OrderingCache::default();
@@ -475,7 +674,7 @@ fn bench_ordering(c: &mut Criterion) {
                         assert_eq!(report.retained_blocks, blocks.len());
                     }
                     "weight_change" => {
-                        weights.insert(support::node(0), 200);
+                        weights.insert(support::node(0), updated_weight);
                     }
                     _ => unreachable!(),
                 }
@@ -491,18 +690,58 @@ fn bench_ordering(c: &mut Criterion) {
             } else if case == "new_block" || case == "checkpoint_retained_references" {
                 assert_eq!(after, expected);
             }
+            let batch_size = BatchSize::PerIteration;
+            let result_block_count = match case {
+                "new_block" => blocks.len() + 1,
+                "new_finalized_leader" => {
+                    blocks.len()
+                        + layers[waves * 3..waves * 3 + 3]
+                            .iter()
+                            .map(|round| round.len())
+                            .sum::<usize>()
+                }
+                _ => blocks.len(),
+            };
+            let result_bond_weights: Vec<_> = (0..4)
+                .map(|index| {
+                    if case == "weight_change" && index == 0 {
+                        updated_weight
+                    } else {
+                        bonds[&support::node(index)]
+                    }
+                })
+                .collect();
+            record_workload(
+                group_id,
+                Some(case),
+                &waves.to_string(),
+                serde_json::json!({
+                    "fixture": "weighted_ordering_mutation",
+                    "mutation": case,
+                    "validators": 4,
+                    "waves": waves,
+                    "base_block_count": blocks.len(),
+                    "result_block_count": result_block_count,
+                    "wavelength": 3,
+                    "bond_weights": result_bond_weights,
+                    "leader_selection": "round_mod_four",
+                }),
+                &format!("{batch_size:?}"),
+                settings,
+            );
             group.bench_function(BenchmarkId::new(case, waves), |b| {
                 b.iter_batched_ref(
                     prepare,
                     |(next, weights, cache)| cached(next, weights, cache),
-                    BatchSize::PerIteration,
+                    batch_size,
                 );
             });
         }
         // Raw weight_change above measures cache invalidation only. Production
         // future-only epochs must retain the prefix sealed under the old weights.
         let mut new_weights = bonds.clone();
-        new_weights.insert(support::node(0), 200);
+        let new_weight = 200;
+        new_weights.insert(support::node(0), new_weight);
         for finalized in [false, true] {
             let end = waves * 3 + if finalized { 3 } else { 1 };
             let next = support::insert_all(&support::flatten(&layers[..end]));
@@ -531,6 +770,28 @@ fn bench_ordering(c: &mut Criterion) {
                 assert_eq!(after, expected);
                 assert_eq!(final_leader, anchor);
             }
+            let function_id = if finalized {
+                "future_weight_epoch_finalized"
+            } else {
+                "future_weight_epoch_pending"
+            };
+            record_workload(
+                group_id,
+                Some(function_id),
+                &waves.to_string(),
+                serde_json::json!({
+                    "fixture": "future_weight_epoch",
+                    "validators": 4,
+                    "waves": waves,
+                    "finalized_extension": finalized,
+                    "block_count": end * 4,
+                    "wavelength": 3,
+                    "old_bond_weights": (0..4).map(|index| bonds[&support::node(index)]).collect::<Vec<_>>(),
+                    "new_weight_validator_0": new_weight,
+                }),
+                "Iter",
+                settings,
+            );
             group.bench_function(
                 BenchmarkId::new(
                     if finalized {
@@ -577,11 +838,29 @@ fn bench_ordering(c: &mut Criterion) {
         check_order(&checked, &after);
         assert_eq!(after, expected, "reclamation preserves finalized output");
         assert_eq!(cached(&checked, &bonds, &mut cache), after);
+        let batch_size = BatchSize::PerIteration;
+        record_workload(
+            group_id,
+            Some("pruning_reclaims_history"),
+            &waves.to_string(),
+            serde_json::json!({
+                "fixture": "checkpoint_rounds",
+                "validators": 4,
+                "waves": waves,
+                "rounds": (waves + 1) * 3,
+                "block_count": blocks.len(),
+                "checkpoint_wave": waves - 1,
+                "wavelength": 3,
+                "bond_weights": (0..4).map(|index| bonds[&support::node(index)]).collect::<Vec<_>>(),
+            }),
+            &format!("{batch_size:?}"),
+            settings,
+        );
         group.bench_function(BenchmarkId::new("pruning_reclaims_history", waves), |b| {
             b.iter_batched_ref(
                 prepare,
                 |(dag, cache)| cached(dag, &bonds, cache),
-                BatchSize::PerIteration,
+                batch_size,
             );
         });
 
@@ -604,27 +883,71 @@ fn bench_ordering(c: &mut Criterion) {
         assert!(after.len() > expected.len());
         check_order(&continued, &after);
         assert_eq!(cached(&continued, &bonds, &mut continued_cache), after);
+        let continuation_batch_size = BatchSize::PerIteration;
+        record_workload(
+            group_id,
+            Some("new_finalized_leader_after_pruning"),
+            &waves.to_string(),
+            serde_json::json!({
+                "fixture": "checkpoint_rounds_with_continuation",
+                "validators": 4,
+                "waves": waves,
+                "rounds": (waves + 1) * 3,
+                "block_count": (waves + 1) * 12,
+                "checkpoint_wave": waves - 1,
+                "wavelength": 3,
+                "bond_weights": (0..4).map(|index| bonds[&support::node(index)]).collect::<Vec<_>>(),
+            }),
+            &format!("{continuation_batch_size:?}"),
+            settings,
+        );
         group.bench_function(
             BenchmarkId::new("new_finalized_leader_after_pruning", waves),
             |b| {
                 b.iter_batched_ref(
                     prepare_continued,
                     |(dag, cache)| cached(dag, &bonds, cache),
-                    BatchSize::PerIteration,
+                    continuation_batch_size,
                 );
             },
         );
     }
     group.finish();
 
-    let mut group = c.benchmark_group("tau_ordering/xsort");
-    group.sample_size(20);
-    group.measurement_time(Duration::from_secs(2));
-    for n in support::sizes(&[50, 500], &[50, 500, 2_000]) {
-        let chain = support::chain(n, 8);
+    let sizes = support::sizes(&[50, 500], &[50, 500, 2_000]);
+    let block_bytes = 8;
+    let group_id = "tau_ordering/xsort";
+    let mut group = c.benchmark_group(group_id);
+    let xsort_settings = MeasurementSettings {
+        sample_size: 20,
+        warm_up_time: None,
+        measurement_time: Duration::from_secs(2),
+    };
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({"block_counts": sizes, "block_bytes": block_bytes}),
+        Some(xsort_settings.sample_size),
+        xsort_settings.warm_up_time,
+        Some(xsort_settings.measurement_time),
+    );
+    for n in sizes {
+        let chain = support::chain(n, block_bytes);
         let expected: Vec<_> = chain.iter().map(|block| block.identity.clone()).collect();
         let blocks: HashSet<Block> = chain.into_iter().collect();
         assert_eq!(xsort(&blocks).expect("sort"), expected);
+        record_workload(
+            group_id,
+            None,
+            &n.to_string(),
+            serde_json::json!({
+                "fixture": "linear_chain",
+                "block_count": n,
+                "block_bytes": block_bytes,
+            }),
+            "Iter",
+            xsort_settings,
+        );
         group.bench_function(BenchmarkId::from_parameter(n), |b| {
             b.iter(|| xsort(&blocks).expect("acyclic"))
         });

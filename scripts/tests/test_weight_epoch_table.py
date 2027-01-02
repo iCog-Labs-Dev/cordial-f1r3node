@@ -33,6 +33,13 @@ class WeightEpochTableTests(unittest.TestCase):
         row = weight_epoch_table.load(self.criterion)["stage"]["v4_update"]
         self.assertEqual(row, {"ns": 5e-6, "us": 5e-3, "ms": 5.0, "s": 5000.0})
 
+    def test_markdown_identifies_median_and_interval_limitations(self):
+        markdown = weight_epoch_table.markdown({"stage": {"v4_update": {"install": 1.25}}})
+
+        self.assertIn("Median estimates in milliseconds", markdown)
+        self.assertIn("confidence intervals are not shown", markdown)
+        self.assertIn("Criterion estimates for median confidence intervals", markdown)
+
     def test_separates_groups_and_wave_counts(self):
         self.case("weight_epoch/ordering/new_weights_first/v4_update_w2", 1e6)
         self.case("weight_epoch/ordering/new_weights_first/v4_update_w6", 2e6)

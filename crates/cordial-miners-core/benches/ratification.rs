@@ -52,6 +52,42 @@ struct FixtureSpec {
     include_cold: bool,
 }
 
+#[derive(Clone, Copy)]
+struct MeasurementSettings {
+    sample_size: usize,
+    warm_up_time: Option<Duration>,
+    measurement_time: Duration,
+}
+
+fn record_workload(
+    group_id: &str,
+    function_id: &str,
+    value_str: &str,
+    fixture: serde_json::Value,
+    batching: &str,
+    settings: MeasurementSettings,
+) {
+    cordial_miners_core::bench_support::record_workload_configuration(
+        group_id,
+        function_id,
+        Some(value_str),
+        fixture,
+        cordial_miners_core::bench_support::WorkloadMeasurementSettings {
+            sample_size: Some(settings.sample_size),
+            warm_up_time: settings.warm_up_time,
+            measurement_time: Some(settings.measurement_time),
+            batching_mode: Some(batching.to_owned()),
+        },
+    );
+}
+
+fn weight_values(distribution: Distribution, validators: usize) -> Vec<u64> {
+    let weights = support::weights(distribution, validators);
+    (0..validators)
+        .map(|index| weights[&support::node(index)])
+        .collect()
+}
+
 fn verify_certificate(
     certificate: Option<ThresholdCertificate>,
     expected: bool,
@@ -231,38 +267,106 @@ fn include_cold(validators: usize, waves: usize) -> bool {
     validators <= 10 && (!support::large() || waves <= 3)
 }
 
-fn configure_timing(group: &mut BenchmarkGroup<'_, WallTime>, heavy: bool) {
+fn configure_timing(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    group_id: &str,
+    heavy: bool,
+    fixture_parameters: serde_json::Value,
+) -> MeasurementSettings {
     let routine = !support::large();
-    group.sample_size(if routine || heavy { 10 } else { 20 });
-    if routine {
-        group.measurement_time(Duration::from_millis(250));
-        group.warm_up_time(Duration::from_millis(250));
+    let sample_size = if routine || heavy { 10 } else { 20 };
+    let warm_up_time = if routine {
+        Some(Duration::from_millis(250))
     } else {
-        group.measurement_time(Duration::from_secs(2));
-    }
+        None
+    };
+    let measurement_time = if routine {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(2)
+    };
+    let settings = MeasurementSettings {
+        sample_size,
+        warm_up_time,
+        measurement_time,
+    };
+    cordial_miners_core::configure_benchmark_group!(
+        group,
+        group_id,
+        fixture_parameters,
+        Some(settings.sample_size),
+        settings.warm_up_time,
+        Some(settings.measurement_time),
+    );
+    settings
 }
 
-fn configure_group(group: &mut BenchmarkGroup<'_, WallTime>, validators: usize, waves: usize) {
-    configure_timing(group, validators > 10 || waves > 3);
+fn configure_group(
+    group: &mut BenchmarkGroup<'_, WallTime>,
+    group_id: &str,
+    validators: usize,
+    waves: usize,
+) -> MeasurementSettings {
+    configure_timing(
+        group,
+        group_id,
+        validators > 10 || waves > 3,
+        serde_json::json!({"validators": validators, "waves": waves}),
+    )
+}
+
+struct RatificationWorkloadSettings<'a> {
+    group_id: &'a str,
+    label: &'a str,
+    spec: FixtureSpec,
+    measurement_settings: MeasurementSettings,
 }
 
 fn bench_fixture_warm_cold<F, G>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     fixture: &OnceCell<Fixture>,
-    label: &str,
-    spec: FixtureSpec,
+    workload: RatificationWorkloadSettings<'_>,
     warm: F,
     cold: G,
 ) where
     F: Fn(&Fixture),
     G: Fn(&Blocklace, &Fixture),
 {
+    let RatificationWorkloadSettings {
+        group_id,
+        label,
+        spec,
+        measurement_settings,
+    } = workload;
     let FixtureSpec {
         validators,
         waves,
         distribution,
         include_cold,
     } = spec;
+    let bond_weights = support::weights(distribution, validators);
+    let warm_value = format!("v{validators}_warm");
+    let fixture_parameters = serde_json::json!({
+        "fixture": "ratification_dag",
+        "validators": validators,
+        "waves": waves,
+        "rounds": waves * 3,
+        "block_count": validators * waves * 3,
+        "distribution": distribution_name(distribution),
+        "bond_weights": (0..validators)
+            .map(|index| bond_weights[&support::node(index)])
+            .collect::<Vec<_>>(),
+        "wavelength": 3,
+        "leader_selection": "rotating",
+    });
+    record_workload(
+        group_id,
+        label,
+        &warm_value,
+        fixture_parameters.clone(),
+        "Iter",
+        measurement_settings,
+    );
     group.bench_function(
         BenchmarkId::new(label, format!("v{validators}_warm")),
         |b| {
@@ -271,6 +375,16 @@ fn bench_fixture_warm_cold<F, G>(
         },
     );
     if include_cold {
+        let cold_value = format!("v{validators}_cold");
+        let batch_size = BatchSize::PerIteration;
+        record_workload(
+            group_id,
+            label,
+            &cold_value,
+            fixture_parameters,
+            &format!("{batch_size:?}"),
+            measurement_settings,
+        );
         group.bench_function(
             BenchmarkId::new(label, format!("v{validators}_cold")),
             |b| {
@@ -278,7 +392,7 @@ fn bench_fixture_warm_cold<F, G>(
                 b.iter_batched_ref(
                     || support::insert_all(&fixture.blocks),
                     |dag| cold(dag, fixture),
-                    BatchSize::PerIteration,
+                    batch_size,
                 );
             },
         );
@@ -288,20 +402,47 @@ fn bench_fixture_warm_cold<F, G>(
 fn bench_equiv_warm_cold<F, G>(
     group: &mut BenchmarkGroup<'_, WallTime>,
     fixture: &OnceCell<EquivFixture>,
-    label: &str,
-    spec: FixtureSpec,
+    workload: RatificationWorkloadSettings<'_>,
     warm: F,
     cold: G,
 ) where
     F: Fn(&EquivFixture),
     G: Fn(&Blocklace, &EquivFixture),
 {
+    let RatificationWorkloadSettings {
+        group_id,
+        label,
+        spec,
+        measurement_settings,
+    } = workload;
     let FixtureSpec {
         validators,
         waves,
         include_cold,
         ..
     } = spec;
+    let bond_weights = support::weights(Distribution::Uniform, validators);
+    let warm_value = format!("v{validators}_warm");
+    let fixture_parameters = serde_json::json!({
+        "fixture": "equivocating_leader",
+        "validators": validators,
+        "waves": waves,
+        "rounds": waves * 3,
+        "block_count": validators * waves * 3 + 1,
+        "bond_weights": (0..validators).map(|index| {
+            bond_weights[&support::node(index)]
+        }).collect::<Vec<_>>(),
+        "wavelength": 3,
+        "leader_selection": "rotating",
+    });
+    record_workload(
+        group_id,
+        label,
+        &warm_value,
+        fixture_parameters.clone(),
+        "Iter",
+        measurement_settings,
+    );
     group.bench_function(
         BenchmarkId::new(label, format!("v{validators}_warm")),
         |b| {
@@ -310,6 +451,16 @@ fn bench_equiv_warm_cold<F, G>(
         },
     );
     if include_cold {
+        let cold_value = format!("v{validators}_cold");
+        let batch_size = BatchSize::PerIteration;
+        record_workload(
+            group_id,
+            label,
+            &cold_value,
+            fixture_parameters,
+            &format!("{batch_size:?}"),
+            measurement_settings,
+        );
         group.bench_function(
             BenchmarkId::new(label, format!("v{validators}_cold")),
             |b| {
@@ -317,7 +468,7 @@ fn bench_equiv_warm_cold<F, G>(
                 b.iter_batched_ref(
                     || support::insert_all(&fixture.blocks),
                     |dag| cold(dag, fixture),
-                    BatchSize::PerIteration,
+                    batch_size,
                 );
             },
         );
@@ -328,10 +479,11 @@ fn bench_approval(c: &mut Criterion) {
     let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
     let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
 
-    let mut group = c.benchmark_group("ratification/approval");
+    let group_id = "ratification/approval";
+    let mut group = c.benchmark_group(group_id);
     for &validators in &validator_sets {
         for &waves in &wave_sets {
-            configure_group(&mut group, validators, waves);
+            let settings = configure_group(&mut group, group_id, validators, waves);
             let include_cold = include_cold(validators, waves);
             let spec = FixtureSpec {
                 validators,
@@ -344,8 +496,12 @@ fn bench_approval(c: &mut Criterion) {
             bench_fixture_warm_cold(
                 &mut group,
                 &fixture,
-                &observed_label,
-                spec,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &observed_label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(approves(
                         &fixture.dag,
@@ -365,8 +521,12 @@ fn bench_approval(c: &mut Criterion) {
             bench_fixture_warm_cold(
                 &mut group,
                 &fixture,
-                &unobserved_label,
-                spec,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &unobserved_label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(approves(
                         &fixture.dag,
@@ -386,8 +546,12 @@ fn bench_approval(c: &mut Criterion) {
             bench_fixture_warm_cold(
                 &mut group,
                 &fixture,
-                &approving_label,
-                spec,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &approving_label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(approving_blocks(&fixture.dag, &fixture.leader.identity));
                 },
@@ -401,8 +565,12 @@ fn bench_approval(c: &mut Criterion) {
             bench_equiv_warm_cold(
                 &mut group,
                 &equiv_fixture,
-                &equiv_label,
-                spec,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &equiv_label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(approves(
                         &fixture.dag,
@@ -419,7 +587,7 @@ fn bench_approval(c: &mut Criterion) {
     for &validators in &validator_sets {
         for &waves in &wave_sets {
             for distribution in distributions_for(&[]) {
-                configure_group(&mut group, validators, waves);
+                let settings = configure_group(&mut group, group_id, validators, waves);
                 let include_cold = include_cold(validators, waves);
                 let spec = FixtureSpec {
                     validators,
@@ -435,8 +603,12 @@ fn bench_approval(c: &mut Criterion) {
                 bench_fixture_warm_cold(
                     &mut group,
                     &fixture,
-                    &label,
-                    spec,
+                    RatificationWorkloadSettings {
+                        group_id,
+                        label: &label,
+                        spec,
+                        measurement_settings: settings,
+                    },
                     |fixture| {
                         black_box(weighted_approving_creators(
                             &fixture.dag,
@@ -464,11 +636,12 @@ fn bench_ratification(c: &mut Criterion) {
     let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
     let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
 
-    let mut group = c.benchmark_group("ratification/ratification");
+    let group_id = "ratification/ratification";
+    let mut group = c.benchmark_group(group_id);
     for &validators in &validator_sets {
         let fault_bound = max_byzantine_faults(validators);
         for &waves in &wave_sets {
-            configure_group(&mut group, validators, waves);
+            let settings = configure_group(&mut group, group_id, validators, waves);
             let include_cold = include_cold(validators, waves);
             let spec = FixtureSpec {
                 validators,
@@ -482,8 +655,12 @@ fn bench_ratification(c: &mut Criterion) {
                 bench_fixture_warm_cold(
                     &mut group,
                     &fixture,
-                    &label,
-                    spec,
+                    RatificationWorkloadSettings {
+                        group_id,
+                        label: &label,
+                        spec,
+                        measurement_settings: settings,
+                    },
                     |fixture| {
                         let ratifier = if round {
                             &fixture.round2
@@ -519,7 +696,7 @@ fn bench_ratification(c: &mut Criterion) {
     for &validators in &validator_sets {
         for &waves in &wave_sets {
             for distribution in distributions_for(&[]) {
-                configure_group(&mut group, validators, waves);
+                let settings = configure_group(&mut group, group_id, validators, waves);
                 let include_cold = include_cold(validators, waves);
                 let spec = FixtureSpec {
                     validators,
@@ -536,8 +713,12 @@ fn bench_ratification(c: &mut Criterion) {
                     bench_fixture_warm_cold(
                         &mut group,
                         &fixture,
-                        &label,
-                        spec,
+                        RatificationWorkloadSettings {
+                            group_id,
+                            label: &label,
+                            spec,
+                            measurement_settings: settings,
+                        },
                         |fixture| {
                             let ratifier = if round {
                                 &fixture.round2
@@ -572,8 +753,12 @@ fn bench_ratification(c: &mut Criterion) {
                     bench_fixture_warm_cold(
                         &mut group,
                         &fixture,
-                        &cert_label,
-                        spec,
+                        RatificationWorkloadSettings {
+                            group_id,
+                            label: &cert_label,
+                            spec,
+                            measurement_settings: settings,
+                        },
                         |fixture| {
                             let ratifier = if round {
                                 &fixture.round2
@@ -612,11 +797,12 @@ fn bench_super_ratification(c: &mut Criterion) {
     let validator_sets = support::sizes(&[4, 10], &[4, 10, 50]);
     let wave_sets = support::sizes(&[1, 3], &[1, 3, 10]);
 
-    let mut group = c.benchmark_group("ratification/super_ratification");
+    let group_id = "ratification/super_ratification";
+    let mut group = c.benchmark_group(group_id);
     for &validators in &validator_sets {
         let fault_bound = max_byzantine_faults(validators);
         for &waves in &wave_sets {
-            configure_group(&mut group, validators, waves);
+            let settings = configure_group(&mut group, group_id, validators, waves);
             let include_cold = include_cold(validators, waves);
             let spec = FixtureSpec {
                 validators,
@@ -629,8 +815,12 @@ fn bench_super_ratification(c: &mut Criterion) {
             bench_fixture_warm_cold(
                 &mut group,
                 &fixture,
-                &label,
-                spec,
+                RatificationWorkloadSettings {
+                    group_id,
+                    label: &label,
+                    spec,
+                    measurement_settings: settings,
+                },
                 |fixture| {
                     black_box(super_ratifies(
                         &fixture.dag,
@@ -655,7 +845,7 @@ fn bench_super_ratification(c: &mut Criterion) {
     for &validators in &validator_sets {
         for &waves in &wave_sets {
             for distribution in distributions_for(&[]) {
-                configure_group(&mut group, validators, waves);
+                let settings = configure_group(&mut group, group_id, validators, waves);
                 let include_cold = include_cold(validators, waves);
                 let spec = FixtureSpec {
                     validators,
@@ -671,8 +861,12 @@ fn bench_super_ratification(c: &mut Criterion) {
                 bench_fixture_warm_cold(
                     &mut group,
                     &fixture,
-                    &label,
-                    spec,
+                    RatificationWorkloadSettings {
+                        group_id,
+                        label: &label,
+                        spec,
+                        measurement_settings: settings,
+                    },
                     |fixture| {
                         black_box(weighted_super_ratifies(
                             &fixture.dag,
@@ -697,8 +891,12 @@ fn bench_super_ratification(c: &mut Criterion) {
                 bench_fixture_warm_cold(
                     &mut group,
                     &fixture,
-                    &cert_label,
-                    spec,
+                    RatificationWorkloadSettings {
+                        group_id,
+                        label: &cert_label,
+                        spec,
+                        measurement_settings: settings,
+                    },
                     |fixture| {
                         black_box(weighted_super_ratifies_certificate(
                             &fixture.dag,
@@ -723,9 +921,15 @@ fn bench_super_ratification(c: &mut Criterion) {
 }
 
 fn bench_supermajority(c: &mut Criterion) {
-    let mut group = c.benchmark_group("ratification/supermajority");
+    let group_id = "ratification/supermajority";
+    let mut group = c.benchmark_group(group_id);
     for validators in support::sizes(&[4, 10], &[4, 10, 50]) {
-        configure_timing(&mut group, validators > 10);
+        let settings = configure_timing(
+            &mut group,
+            group_id,
+            validators > 10,
+            serde_json::json!({"validators": validators}),
+        );
         for distribution in distributions_for(&[Distribution::Boundary]) {
             let bonds = support::weights(distribution, validators);
             let total: u128 = bonds.values().map(|weight| u128::from(*weight)).sum();
@@ -745,6 +949,21 @@ fn bench_supermajority(c: &mut Criterion) {
                     support * 3 > total * 2
                 );
                 let label = format!("{}/{}", distribution_name(distribution), count_name);
+                record_workload(
+                    group_id,
+                    &label,
+                    &format!("v{validators}"),
+                    serde_json::json!({
+                        "validators": validators,
+                        "distribution": distribution_name(distribution),
+                        "bond_weights": weight_values(distribution, validators),
+                        "selected_creators": count,
+                        "selected_creator_label": count_name,
+                        "wavelength": 3,
+                    }),
+                    "Iter",
+                    settings,
+                );
                 group.bench_function(BenchmarkId::new(label, format!("v{validators}")), |b| {
                     b.iter(|| {
                         black_box(is_weighted_supermajority(
@@ -1022,9 +1241,15 @@ fn make_scenario(case: &str, validators: usize) -> ScenarioFixture {
 }
 
 fn bench_scenarios(c: &mut Criterion) {
-    let mut group = c.benchmark_group("ratification/scenarios");
+    let group_id = "ratification/scenarios";
+    let mut group = c.benchmark_group(group_id);
     for validators in support::sizes(&[4, 10], &[4, 10, 50]) {
-        configure_timing(&mut group, validators > 10);
+        let settings = configure_timing(
+            &mut group,
+            group_id,
+            validators > 10,
+            serde_json::json!({"validators": validators}),
+        );
         for case in [
             "full_participation",
             "insufficient_support",
@@ -1033,6 +1258,27 @@ fn bench_scenarios(c: &mut Criterion) {
             "boundary_with_last",
         ] {
             let fixture = OnceCell::new();
+            let distribution = if case.starts_with("boundary_") {
+                Distribution::Boundary
+            } else {
+                Distribution::Uniform
+            };
+            record_workload(
+                group_id,
+                case,
+                &format!("v{validators}"),
+                serde_json::json!({
+                    "fixture": "ratification_scenario",
+                    "scenario": case,
+                    "validators": validators,
+                    "rounds": 3,
+                    "distribution": distribution_name(distribution),
+                    "bond_weights": weight_values(distribution, validators),
+                    "wavelength": 3,
+                }),
+                "Iter",
+                settings,
+            );
             group.bench_function(BenchmarkId::new(case, format!("v{validators}")), |b| {
                 let fixture = fixture.get_or_init(|| make_scenario(case, validators));
                 b.iter(|| {

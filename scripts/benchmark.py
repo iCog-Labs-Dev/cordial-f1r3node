@@ -15,6 +15,8 @@ import time
 import uuid
 import weight_epoch_table
 
+from benchmark_report import add_shared_criterion_entries, generate_report
+
 ROOT = Path(__file__).resolve().parent.parent
 HOST_DEPENDENCY = ROOT.parent / "f1r3node-rust"
 PACKAGES = [
@@ -60,6 +62,19 @@ def provenance():
             "RUSTUP_TOOLCHAIN",
             "RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_TARGET_DIR",
         ]},
+        "github_actions": {
+            key: os.environ[source] for key, source in [
+                ("server_url", "GITHUB_SERVER_URL"),
+                ("repository", "GITHUB_REPOSITORY"),
+                ("run_id", "GITHUB_RUN_ID"),
+                ("run_attempt", "GITHUB_RUN_ATTEMPT"),
+                ("job", "GITHUB_JOB"),
+                ("workflow", "GITHUB_WORKFLOW"),
+                ("runner_name", "RUNNER_NAME"),
+                ("runner_os", "RUNNER_OS"),
+                ("runner_arch", "RUNNER_ARCH"),
+            ] if os.environ.get(source)
+        },
     }
 
 def utc_now():
@@ -80,6 +95,21 @@ def criterion_options(extra, smoke=False):
     smoke = smoke or "--test" in extra
     if smoke and "--test" not in extra:
         extra.append("--test")
+    baseline_options = (
+        "--baseline", "--baseline-lenient", "--save-baseline",
+        "--discard-baseline", "--load-baseline", "-b",
+    )
+    has_baseline_option = any(
+        argument in baseline_options
+        or argument.startswith((
+            "--baseline=", "--baseline-lenient=", "--save-baseline=",
+            "--load-baseline=",
+        ))
+        or (argument.startswith("-b") and argument != "-b")
+        for argument in extra
+    )
+    if not smoke and not has_baseline_option:
+        extra[:0] = ["--baseline-lenient", "base"]
     return extra, smoke
 
 
@@ -105,6 +135,80 @@ def benchmark_targets(packages, selected=None):
             names = [selected]
         targets.extend((package, name) for name in names)
     return targets
+
+
+def criterion_full_ids(output):
+    identities = set()
+    for path in Path(output).glob("criterion/**/new/benchmark.json"):
+        try:
+            identity = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        full_id = identity.get("full_id") if isinstance(identity, dict) else None
+        if isinstance(full_id, str) and full_id:
+            identities.add(full_id)
+    return identities
+
+
+def comparison_baseline(extra):
+    for index, argument in enumerate(extra):
+        if argument in ("--baseline", "--baseline-lenient", "-b"):
+            if index + 1 < len(extra) and not extra[index + 1].startswith("-"):
+                return extra[index + 1]
+            return None
+        for option in ("--baseline=", "--baseline-lenient="):
+            if argument.startswith(option):
+                return argument[len(option):] or None
+        if argument.startswith("-b") and argument != "-b":
+            return argument[2:].lstrip("=") or None
+    return None
+
+
+def seed_criterion_baseline(source, destination, baseline):
+    seeded = set()
+    if not baseline or not source.is_dir():
+        return seeded
+    for benchmark_file in source.rglob("benchmark.json"):
+        baseline_dir = benchmark_file.parent
+        if baseline_dir.name != baseline:
+            continue
+        relative = baseline_dir.relative_to(source)
+        target_dir = destination / relative
+        if not target_dir.exists():
+            target_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(baseline_dir, target_dir)
+        seeded.add(relative)
+    return seeded
+
+
+def merge_criterion_tree(source, destination, protected_baselines=()):
+    if not source.is_dir():
+        return
+    protected_baselines = tuple(protected_baselines)
+    index_relative = Path("report") / "index.html"
+    preserve_shared_index = (destination / index_relative).is_file()
+    for source_path in source.rglob("*"):
+        relative = source_path.relative_to(source)
+        if any(
+            relative == baseline or baseline in relative.parents
+            for baseline in protected_baselines
+        ):
+            continue
+        if preserve_shared_index and relative == index_relative:
+            continue
+        target_path = destination / relative
+        if source_path.is_dir():
+            target_path.mkdir(parents=True, exist_ok=True)
+        else:
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source_path, target_path)
+    if preserve_shared_index:
+        add_shared_criterion_entries(source, destination)
+
+
+def cargo_target_directory():
+    target = Path(os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")))
+    return target if target.is_absolute() else ROOT / target
 
 
 def stop_process_tree(process):
@@ -137,22 +241,31 @@ def run_target(package, bench, extra, output, manifest, metadata):
         command += ["--", *extra]
     print("+", " ".join(command), flush=True)
     log_path = output / f"{package}-{bench}.log"
+    configuration_path = output / "harness-config" / package / f"{bench}.jsonl"
+    configuration_path.parent.mkdir(parents=True, exist_ok=True)
     record = {
         "package": package, "bench": bench, "command": command,
         "started_at_utc": utc_now(), "status": "running",
-        "exit_code": None, "log": log_path.name,
+        "exit_code": None, "log": log_path.name, "criterion_ids": [],
     }
     metadata["runs"].append(record)
     save_metadata(manifest, metadata)
     started = time.monotonic()
     process = None
+    previous_criterion_ids = criterion_full_ids(output)
     try:
         with log_path.open("w", buffering=1) as log:
+            child_environment = os.environ.copy()
+            child_environment["CRITERION_HOME"] = str(output / "criterion")
+            child_environment["CORDIAL_BENCH_CONFIG_OUTPUT"] = str(configuration_path)
             process = subprocess.Popen(
                 command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, bufsize=1, start_new_session=(os.name == "posix"),
+                env=child_environment,
             )
             for line in process.stdout:
+                if line.startswith("Testing "):
+                    record["criterion_ids"].append(line[len("Testing "):].strip())
                 print(line, end="", flush=True)
                 log.write(line)
                 log.flush()
@@ -171,6 +284,10 @@ def run_target(package, bench, extra, output, manifest, metadata):
     finally:
         if process is not None and process.stdout is not None:
             process.stdout.close()
+        if not metadata.get("configuration", {}).get("smoke"):
+            record["criterion_ids"] = sorted(
+                criterion_full_ids(output) - previous_criterion_ids
+            )
         record["finished_at_utc"] = utc_now()
         record["elapsed_seconds"] = time.monotonic() - started
         save_metadata(manifest, metadata)
@@ -203,12 +320,25 @@ def main():
         print("Smoke mode: reduced fixtures; no warmup, sampling or Criterion reports.",
               flush=True)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    output = args.output or ROOT / "target" / "benchmark-runs" / (stamp + "-" + uuid.uuid4().hex[:8])
+    output = args.output or (
+        ROOT / "target" / "benchmark-runs" / (stamp + "-" + uuid.uuid4().hex[:8])
+    )
+    output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
+    criterion_output = output / "criterion"
+    target_reports = cargo_target_directory() / "criterion"
+    requested_baseline = comparison_baseline(extra)
+    protected_baselines = set()
+    if not smoke:
+        protected_baselines = seed_criterion_baseline(
+            target_reports, criterion_output, requested_baseline,
+        )
     metadata = provenance()
     metadata["configuration"] = {
         "packages": packages, "bench": args.bench, "large": args.large,
         "rspace": args.rspace, "smoke": smoke, "criterion_args": extra,
+        "comparison_baseline": requested_baseline,
+        "baseline_directories_seeded": len(protected_baselines),
     }
     metadata["status"] = "running"
     metadata["runs"] = []
@@ -238,27 +368,44 @@ def main():
     finally:
         try:
             if smoke:
-                # --test produces no statistics. Copying old reports is misleading
-                # and can make a smoke check slow when the report tree is large.
                 metadata["report_note"] = (
-                    "Smoke check only; no Criterion reports generated or archived."
-                                )
-            else:
-                target = Path(os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")))
-                if not target.is_absolute():
-                    target = ROOT / target
-                reports = target / "criterion"
-                if reports.exists():
-                    shutil.copytree(reports, output / "criterion")
-                    weight_epoch_table.write(output)
-                metadata["report_note"] = (
-                    "Criterion tree includes retained baselines and may contain older cases. "
-                    "Use this run's logs/configuration to identify executed cases."
+                    "Smoke check only; no Criterion measurements were generated."
                 )
+            elif metadata.get("status") == "passed":
+                weight_epoch_table.write(output)
+                merge_criterion_tree(
+                    criterion_output, target_reports, protected_baselines,
+                )
+                metadata["report_note"] = (
+                    "This report uses the run-scoped Criterion tree. Only completed "
+                    "runs are merged into the shared Criterion directory; loaded "
+                    "baselines are never copied back over shared baselines."
+                )
+            else:
+                metadata["report_note"] = (
+                    "Run incomplete. Results are retained in this run's directory and "
+                    "were not merged into the shared Criterion directory."
+                )
+        except Exception as error:
+            metadata["status"] = "failed"
+            metadata["postprocessing_error"] = f"{type(error).__name__}: {error}"
+            metadata["report_note"] = (
+                "Report finalization failed. Run-scoped results and metadata were "
+                "retained; check postprocessing_error."
+            )
+            raise
         finally:
             metadata["finished_at_utc"] = utc_now()
             save_metadata(manifest, metadata)
             print("Results:", output, flush=True)
+            try:
+                report = generate_report(output)
+            except Exception as error:
+                metadata["status"] = "failed"
+                metadata["report_error"] = f"{type(error).__name__}: {error}"
+                save_metadata(manifest, metadata)
+                raise
+            print("HTML report:", report, flush=True)
     return status
 
 

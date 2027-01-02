@@ -61,6 +61,63 @@ fn specs() -> Vec<Spec> {
     }
     specs
 }
+
+#[derive(Clone, Copy)]
+enum WorkloadBatching {
+    Iter,
+    IterBatched(BatchSize),
+    IterCustom,
+}
+
+impl WorkloadBatching {
+    fn label(self) -> String {
+        match self {
+            Self::Iter => "Iter".to_owned(),
+            Self::IterCustom => "IterCustom".to_owned(),
+            Self::IterBatched(batch_size) => format!("{batch_size:?}"),
+        }
+    }
+
+    fn batch_size(self) -> BatchSize {
+        match self {
+            Self::IterBatched(batch_size) => batch_size,
+            Self::Iter | Self::IterCustom => {
+                panic!("batch size requested for non-batched benchmark")
+            }
+        }
+    }
+}
+
+fn record_case_configuration(
+    group_id: &str,
+    function_id: &str,
+    value_str: &str,
+    fixture_parameters: serde_json::Value,
+    settings: bench_support::WorkloadMeasurementSettings,
+) {
+    bench_support::record_workload_configuration(
+        group_id,
+        function_id,
+        Some(value_str),
+        fixture_parameters,
+        settings,
+    );
+}
+
+fn workload_measurement_settings(
+    sample_size: usize,
+    warm_up_time: Duration,
+    measurement_time: Duration,
+    batching: WorkloadBatching,
+) -> bench_support::WorkloadMeasurementSettings {
+    bench_support::WorkloadMeasurementSettings {
+        sample_size: Some(sample_size),
+        warm_up_time: Some(warm_up_time),
+        measurement_time: Some(measurement_time),
+        batching_mode: Some(batching.label()),
+    }
+}
+
 /// The record a commit produces, rebuilt so later stages have exact inputs.
 fn prepared(f: &Fixture) -> (PorWeightEpochRecord, Vec<NodeId>) {
     let (_dir, runtime) = f.committed();
@@ -88,19 +145,49 @@ fn prepared(f: &Fixture) -> (PorWeightEpochRecord, Vec<NodeId>) {
 }
 
 fn stages(c: &mut Criterion) {
-    let mut group = c.benchmark_group("weight_epoch/stage");
-    group.sample_size(10);
-    group.warm_up_time(Duration::from_millis(300));
-    group.measurement_time(Duration::from_secs(1));
-    for spec in specs() {
+    let workload_specs = specs();
+    let group_id = "weight_epoch/stage";
+    let sample_size = 10;
+    let warm_up_time = Duration::from_millis(300);
+    let measurement_time = Duration::from_secs(1);
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        manifest_configuration(&workload_specs),
+        Some(sample_size),
+        Some(warm_up_time),
+        Some(measurement_time),
+    );
+    for spec in workload_specs {
         let f = Fixture::new(spec);
+        let batch = f.completed.batch();
         let id = spec.label();
+        let case_configuration = serde_json::json!({
+            "fixture": manifest_configuration(&[spec]),
+            "ratings": batch.ratings.len(),
+            "penalties": f.offenders.len(),
+            "history_blocks": f.blocks.len(),
+        });
+        let record_config = |function_id, batching| {
+            record_case_configuration(
+                group_id,
+                function_id,
+                &id,
+                case_configuration.clone(),
+                workload_measurement_settings(
+                    sample_size,
+                    warm_up_time,
+                    measurement_time,
+                    batching,
+                ),
+            );
+        };
         let (record, validators) = prepared(&f);
         let (_dir, committed) = f.committed();
         let state = committed.state().state().expect("state").clone();
         let projected = record.new_weights();
         let hash = record.reputation_checkpoint_hash();
-        let batch = f.completed.batch();
         let previous = previous_vector(&f.initial);
         eprintln!(
             "{id}: ratings={} penalties={} history_blocks={} weights_changed={}",
@@ -111,6 +198,8 @@ fn stages(c: &mut Criterion) {
         );
 
         group.bench_function(BenchmarkId::new("reputation_update", &id), |b| {
+            let batching = WorkloadBatching::Iter;
+            record_config("reputation_update", batching);
             b.iter(|| {
                 replay_reputation_transition_with_penalties(
                     black_box(&previous),
@@ -127,6 +216,8 @@ fn stages(c: &mut Criterion) {
             let ingress = f.published_ingress();
             let membership = f.old_weights();
             group.bench_function(BenchmarkId::new("penalty_admission", &id), |b| {
+                let batching = WorkloadBatching::IterBatched(BatchSize::SmallInput);
+                record_config("penalty_admission", batching);
                 b.iter_batched(
                     || f.unpenalized.clone(),
                     |completed| {
@@ -139,12 +230,14 @@ fn stages(c: &mut Criterion) {
                             )
                             .expect("penalty")
                     },
-                    BatchSize::SmallInput,
+                    batching.batch_size(),
                 )
             });
         }
 
         group.bench_function(BenchmarkId::new("weight_snapshot", &id), |b| {
+            let batching = WorkloadBatching::Iter;
+            record_config("weight_snapshot", batching);
             b.iter(|| {
                 authorized_validator_weights(black_box(&state), black_box(&validators))
                     .expect("weights")
@@ -153,6 +246,8 @@ fn stages(c: &mut Criterion) {
 
         let ingress = f.published_ingress();
         group.bench_function(BenchmarkId::new("epoch_prepare", &id), |b| {
+            let batching = WorkloadBatching::Iter;
+            record_config("epoch_prepare", batching);
             b.iter(|| {
                 PorWeightEpochRecord::prepare(
                     &ingress,
@@ -166,6 +261,8 @@ fn stages(c: &mut Criterion) {
         });
 
         group.bench_function(BenchmarkId::new("epoch_persist", &id), |b| {
+            let batching = WorkloadBatching::IterBatched(BatchSize::PerIteration);
+            record_config("epoch_persist", batching);
             b.iter_batched(
                 || {
                     let dir = tempfile::tempdir().expect("dir");
@@ -176,11 +273,13 @@ fn stages(c: &mut Criterion) {
                     store.persist(&record).expect("persist");
                     (store, dir)
                 },
-                BatchSize::PerIteration,
+                batching.batch_size(),
             )
         });
 
         group.bench_function(BenchmarkId::new("reputation_commit", &id), |b| {
+            let batching = WorkloadBatching::IterBatched(BatchSize::PerIteration);
+            record_config("reputation_commit", batching);
             b.iter_batched(
                 || {
                     let dir = tempfile::tempdir().expect("dir");
@@ -194,18 +293,20 @@ fn stages(c: &mut Criterion) {
                         .expect("apply");
                     (state, dir)
                 },
-                BatchSize::PerIteration,
+                batching.batch_size(),
             )
         });
 
         group.bench_function(BenchmarkId::new("epoch_install", &id), |b| {
+            let batching = WorkloadBatching::IterBatched(BatchSize::PerIteration);
+            record_config("epoch_install", batching);
             b.iter_batched(
                 || (f.published_ingress(), record.clone()),
                 |(mut ingress, record)| {
                     ingress.install_future_epoch(record, hash).expect("install");
                     ingress
                 },
-                BatchSize::PerIteration,
+                batching.batch_size(),
             )
         });
     }
@@ -213,20 +314,52 @@ fn stages(c: &mut Criterion) {
 }
 
 fn ordering(c: &mut Criterion) {
-    let mut group = c.benchmark_group("weight_epoch/ordering");
-    group.sample_size(10);
-    group.warm_up_time(Duration::from_millis(300));
-    group.measurement_time(Duration::from_secs(1));
     let waves: Vec<u64> = bench_support::sizes(&[2, 6], &[2, 6, 12])
         .into_iter()
         .map(|w| w as u64)
         .collect();
-    for spec in specs() {
+    let workload_specs = specs();
+    let group_id = "weight_epoch/ordering";
+    let sample_size = 10;
+    let warm_up_time = Duration::from_millis(300);
+    let measurement_time = Duration::from_secs(1);
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({
+            "fixture": manifest_configuration(&workload_specs),
+            "additional_waves": waves,
+        }),
+        Some(sample_size),
+        Some(warm_up_time),
+        Some(measurement_time),
+    );
+    for spec in workload_specs {
         let f = Fixture::new(spec);
         let (record, _) = prepared(&f);
         for &extra in &waves {
             let id = format!("{}_w{extra}", spec.label());
             let extension = f.extension(&f.honest(), extra);
+            let case_configuration = serde_json::json!({
+                "fixture": manifest_configuration(&[spec]),
+                "additional_waves": extra,
+                "extension_blocks": extension.len(),
+            });
+            let record_config = |function_id: String, batching| {
+                record_case_configuration(
+                    group_id,
+                    &function_id,
+                    &id,
+                    case_configuration.clone(),
+                    workload_measurement_settings(
+                        sample_size,
+                        warm_up_time,
+                        measurement_time,
+                        batching,
+                    ),
+                );
+            };
             // `commit` selects whether the weight change has happened.
             let runtime = |commit: bool| {
                 let (dir, mut runtime) = if commit { f.committed() } else { f.runtime() };
@@ -249,6 +382,8 @@ fn ordering(c: &mut Criterion) {
             for (phase, commit) in [("old_weights", false), ("new_weights", true)] {
                 // First query after the blocks arrive (and after activation).
                 group.bench_function(BenchmarkId::new(format!("{phase}_first"), &id), |b| {
+                    let batching = WorkloadBatching::IterBatched(BatchSize::PerIteration);
+                    record_config(format!("{phase}_first"), batching);
                     b.iter_batched(
                         || runtime(commit),
                         |(dir, runtime): (_, PorRuntime<Accept>)| {
@@ -256,12 +391,13 @@ fn ordering(c: &mut Criterion) {
                             let output = runtime.publish_finalized_output().expect("output");
                             (dir, runtime, output)
                         },
-                        BatchSize::PerIteration,
+                        batching.batch_size(),
                     )
                 });
                 let (_dir, mut warm) = runtime(commit);
                 warm.publish_finalized_output().expect("prime");
                 group.bench_function(BenchmarkId::new(format!("{phase}_repeat"), &id), |b| {
+                    record_config(format!("{phase}_repeat"), WorkloadBatching::Iter);
                     b.iter(|| warm.publish_finalized_output().expect("output"))
                 });
             }
@@ -286,13 +422,18 @@ fn ordering(c: &mut Criterion) {
                 "cached tau differs"
             );
             for (name, bonds) in [("finality_old", &old), ("finality_new", &new)] {
-                let name = BenchmarkId::new(format!("ordering_reference/{name}"), &id);
-                group.bench_function(name, |b| {
+                let function_id = format!("ordering_reference/{name}");
+                let benchmark_id = BenchmarkId::new(&function_id, &id);
+                group.bench_function(benchmark_id, move |b| {
+                    record_config(function_id.clone(), WorkloadBatching::Iter);
                     b.iter(|| latest_weighted_final_leader(lace, WAVELENGTH, bonds, leader))
                 });
             }
-            let name = BenchmarkId::new("ordering_reference/cache_after_weight_change", &id);
+            let function_id = "ordering_reference/cache_after_weight_change";
+            let name = BenchmarkId::new(function_id, &id);
             group.bench_function(name, |b| {
+                let batching = WorkloadBatching::IterBatched(BatchSize::PerIteration);
+                record_config(function_id.to_owned(), batching);
                 b.iter_batched(
                     || {
                         let mut cache = OrderingCache::default();
@@ -305,13 +446,15 @@ fn ordering(c: &mut Criterion) {
                             .expect("tau");
                         cache
                     },
-                    BatchSize::PerIteration,
+                    batching.batch_size(),
                 )
             });
             let mut cache = OrderingCache::default();
             weighted_tau_with_cache(lace, WAVELENGTH, &new, 1, leader, &mut cache).expect("prime");
-            let name = BenchmarkId::new("ordering_reference/cache_hit", &id);
+            let function_id = "ordering_reference/cache_hit";
+            let name = BenchmarkId::new(function_id, &id);
             group.bench_function(name, |b| {
+                record_config(function_id.to_owned(), WorkloadBatching::Iter);
                 b.iter(|| {
                     weighted_tau_with_cache(lace, WAVELENGTH, &new, 1, leader, &mut cache)
                         .expect("tau")
@@ -324,21 +467,59 @@ fn ordering(c: &mut Criterion) {
 
 /// Rating volume on its own: same validators, fewer ratings per rater.
 fn rating_volume(c: &mut Criterion) {
-    let mut group = c.benchmark_group("weight_epoch/rating_volume");
-    group.sample_size(10);
-    group.warm_up_time(Duration::from_millis(300));
-    group.measurement_time(Duration::from_secs(1));
-    for n in bench_support::sizes(&[4, 10], &[4, 10, 22]) {
+    let validator_counts = bench_support::sizes(&[4, 10], &[4, 10, 22]);
+    let rating_volumes: Vec<_> = validator_counts
+        .iter()
+        .map(|&n| {
+            let mut volumes = vec![1, n / 2, n - 1];
+            volumes.dedup();
+            (n, volumes)
+        })
+        .collect();
+    let group_id = "weight_epoch/rating_volume";
+    let sample_size = 10;
+    let warm_up_time = Duration::from_millis(300);
+    let measurement_time = Duration::from_secs(1);
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({
+            "validator_counts": validator_counts,
+            "ratings_per_rater": rating_volumes,
+            "wavelength": WAVELENGTH,
+        }),
+        Some(sample_size),
+        Some(warm_up_time),
+        Some(measurement_time),
+    );
+    for (n, volumes) in rating_volumes {
         let f = Fixture::new(Spec::new(n, Scenario::Update));
         let batch = f.completed.batch();
         let previous = previous_vector(&f.initial);
         let validators: Vec<_> = f.seeds.iter().map(|&s| f.node(s)).collect();
-        let mut volumes = vec![1, n / 2, n - 1];
-        volumes.dedup();
         for per_rater in volumes {
             let ratings = thinned(&batch.ratings, per_rater);
             let id = format!("v{n}_r{}", ratings.len());
-            group.bench_function(BenchmarkId::new("ratings_to_weights", id), |b| {
+            let case_configuration = serde_json::json!({
+                "fixture": manifest_configuration(&[Spec::new(n, Scenario::Update)]),
+                "ratings_per_rater": per_rater,
+                "ratings_in_transition": ratings.len(),
+                "wavelength": WAVELENGTH,
+            });
+            group.bench_function(BenchmarkId::new("ratings_to_weights", &id), |b| {
+                record_case_configuration(
+                    group_id,
+                    "ratings_to_weights",
+                    &id,
+                    case_configuration.clone(),
+                    workload_measurement_settings(
+                        sample_size,
+                        warm_up_time,
+                        measurement_time,
+                        WorkloadBatching::Iter,
+                    ),
+                );
                 b.iter(|| {
                     let next = replay_reputation_transition_with_penalties(
                         black_box(&previous),
@@ -365,14 +546,50 @@ fn rating_volume(c: &mut Criterion) {
 
 /// Immediate activation through the live ingress and its ordering cache.
 fn activation(c: &mut Criterion) {
-    let mut group = c.benchmark_group("weight_epoch/activation");
-    group.sample_size(10);
-    group.warm_up_time(Duration::from_millis(300));
-    group.measurement_time(Duration::from_secs(1));
-    for spec in specs() {
-        let f = Fixture::new(spec.unsigned());
-        let id = format!("{}_unsigned", spec.label());
-        let extension = f.extension(&f.honest(), 2);
+    let workload_specs: Vec<_> = specs().into_iter().map(Spec::unsigned).collect();
+    let group_id = "weight_epoch/activation";
+    let sample_size = 10;
+    let warm_up_time = Duration::from_millis(300);
+    let measurement_time = Duration::from_secs(1);
+    let extension_waves = 2;
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        serde_json::json!({
+            "fixture": manifest_configuration(&workload_specs),
+            "extension_waves": extension_waves,
+        }),
+        Some(sample_size),
+        Some(warm_up_time),
+        Some(measurement_time),
+    );
+    for spec in workload_specs {
+        let f = Fixture::new(spec);
+        let value_str = format!("{}_unsigned", spec.label());
+        let participants = f.honest();
+        let extension = f.extension(&participants, extension_waves);
+        let case_configuration = serde_json::json!({
+            "fixture": manifest_configuration(&[spec]),
+            "extension_waves": extension_waves,
+            "extension_participants": participants.len(),
+            "extension_blocks": extension.len(),
+        });
+        let record_config = |function_id, batching| {
+            record_case_configuration(
+                group_id,
+                function_id,
+                &value_str,
+                case_configuration.clone(),
+                workload_measurement_settings(
+                    sample_size,
+                    warm_up_time,
+                    measurement_time,
+                    batching,
+                ),
+            );
+        };
+        let id = value_str.clone();
         let activated = || {
             let (dir, mut state, mut ingress) = f.awaiting_activation();
             state.activate_weights(&mut ingress).expect("activate");
@@ -387,13 +604,15 @@ fn activation(c: &mut Criterion) {
 
         // Safety checks, cache reset and the durable activation record.
         group.bench_function(BenchmarkId::new("activate", &id), |b| {
+            let batching = WorkloadBatching::IterBatched(BatchSize::PerIteration);
+            record_config("activate", batching);
             b.iter_batched(
                 || f.awaiting_activation(),
                 |(dir, mut state, mut ingress)| {
                     state.activate_weights(&mut ingress).expect("activate");
                     (dir, state, ingress)
                 },
-                BatchSize::PerIteration,
+                batching.batch_size(),
             )
         });
 
@@ -403,6 +622,8 @@ fn activation(c: &mut Criterion) {
             ("new_blocks_invalidated", true),
         ] {
             group.bench_function(BenchmarkId::new(name, &id), |b| {
+                let batching = WorkloadBatching::IterBatched(BatchSize::PerIteration);
+                record_config(name, batching);
                 b.iter_batched(
                     || {
                         let (dir, state, mut ingress) = if activate {
@@ -421,7 +642,7 @@ fn activation(c: &mut Criterion) {
                             .expect("output");
                         (dir, state, ingress, output)
                     },
-                    BatchSize::PerIteration,
+                    batching.batch_size(),
                 )
             });
         }
@@ -431,6 +652,7 @@ fn activation(c: &mut Criterion) {
             .latest_finalized_ordered_output(WAVELENGTH)
             .expect("rebuild");
         group.bench_function(BenchmarkId::new("repeat_query", &id), |b| {
+            record_config("repeat_query", WorkloadBatching::Iter);
             b.iter(|| {
                 ingress
                     .latest_finalized_ordered_output(WAVELENGTH)
@@ -484,15 +706,47 @@ fn blocks_to_new_finalization(f: &Fixture) -> Vec<Block> {
 /// `ratings_to_new_finalization` also ingests new blocks, up to the first
 /// finalization under the new weights.
 fn end_to_end(c: &mut Criterion) {
-    let mut group = c.benchmark_group("weight_epoch/end_to_end");
-    group.sample_size(10);
-    group.warm_up_time(Duration::from_millis(300));
-    group.measurement_time(Duration::from_secs(2));
-    for spec in specs() {
+    let workload_specs = specs();
+    let group_id = "weight_epoch/end_to_end";
+    let sample_size = 10;
+    let warm_up_time = Duration::from_millis(300);
+    let measurement_time = Duration::from_secs(2);
+    let mut group = c.benchmark_group(group_id);
+    cordial_miners_core::configure_benchmark_group!(
+        &mut group,
+        group_id,
+        manifest_configuration(&workload_specs),
+        Some(sample_size),
+        Some(warm_up_time),
+        Some(measurement_time),
+    );
+    for spec in workload_specs {
         let f = Fixture::new(spec);
+        let extension = blocks_to_new_finalization(&f);
+        let value_str = spec.label();
+        let case_configuration = serde_json::json!({
+            "fixture": manifest_configuration(&[spec]),
+            "post_epoch_blocks": extension.len(),
+        });
+        let record_config = |function_id, batching| {
+            record_case_configuration(
+                group_id,
+                function_id,
+                &value_str,
+                case_configuration.clone(),
+                workload_measurement_settings(
+                    sample_size,
+                    warm_up_time,
+                    measurement_time,
+                    batching,
+                ),
+            );
+        };
         let (_record, _) = prepared(&f);
         let membership = f.old_weights();
-        group.bench_function(BenchmarkId::new("ratings_to_ordering", spec.label()), |b| {
+        group.bench_function(BenchmarkId::new("ratings_to_ordering", &value_str), |b| {
+            let batching = WorkloadBatching::IterBatched(BatchSize::PerIteration);
+            record_config("ratings_to_ordering", batching);
             b.iter_batched(
                 || (f.runtime(), f.unpenalized.clone()),
                 |((dir, mut runtime), completed)| {
@@ -514,13 +768,13 @@ fn end_to_end(c: &mut Criterion) {
                     let output = runtime.publish_finalized_output().expect("output");
                     (dir, runtime, output)
                 },
-                BatchSize::PerIteration,
+                batching.batch_size(),
             )
         });
 
-        let extension = blocks_to_new_finalization(&f);
-        let id = BenchmarkId::new("ratings_to_new_finalization", spec.label());
+        let id = BenchmarkId::new("ratings_to_new_finalization", &value_str);
         group.bench_function(id, |b| {
+            record_config("ratings_to_new_finalization", WorkloadBatching::IterCustom);
             b.iter_custom(|iterations| {
                 let mut total = Duration::ZERO;
                 for _ in 0..iterations {
