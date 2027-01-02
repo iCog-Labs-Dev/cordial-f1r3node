@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
+use std::sync::Arc;
 
 use crate::block::Block;
-use crate::blocklace::Blocklace;
+use crate::blocklace::{Blocklace, CheckpointOrigin};
 use crate::consensus::approval::{ApprovalMemo, approves_with_memo};
 use crate::consensus::cordiality::{ratifies, weighted_ratifies};
 use crate::consensus::finality::{
-    final_leader_for_wave, latest_final_leader, latest_weighted_final_leader,
+    FinalityRule, final_leader_for_wave, latest_final_leader, latest_weighted_final_leader,
     leader_block_for_wave, weighted_final_leader_for_wave,
 };
 use crate::consensus::round::depth;
@@ -18,6 +19,9 @@ use crate::types::{BlockIdentity, NodeId};
 
 #[derive(Debug, Clone, Default)]
 pub struct OrderingCache {
+    /// Identity of the mirror used to populate this cache. Generation values
+    /// are only comparable within one Blocklace instance.
+    cache_blocklace_identity: Option<Arc<()>>,
     /// Blocklace generation the cached entries were computed against, paired
     /// with the DAG size at that time.
     ///
@@ -26,8 +30,6 @@ pub struct OrderingCache {
     /// generation, a size change still invalidates the cache, so this can only
     /// be stricter than the size-based check it replaces — never looser.
     cache_generation: (u64, usize),
-    approved_blocks_by_leader: HashMap<BlockIdentity, HashSet<Block>>,
-    sorted_approved_by_leader: HashMap<BlockIdentity, Result<Vec<BlockIdentity>, OrderingError>>,
     previous_final_by_leader: HashMap<PreviousLeaderCacheKey, Option<BlockIdentity>>,
     weighted_previous_final_by_leader:
         HashMap<WeightedPreviousLeaderCacheKey, Option<BlockIdentity>>,
@@ -104,9 +106,25 @@ where
     leader_selection: F,
 }
 
+/// Inputs shared by a cached weighted-tau suffix calculation.
+pub struct WeightedTauSuffixContext<'a, F>
+where
+    F: Fn(u64) -> Option<NodeId> + Copy,
+{
+    pub wavelength: u64,
+    pub bonds: &'a HashMap<NodeId, u64>,
+    pub leader_selection_id: u64,
+    pub leader_selection: F,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OrderingError {
     CycleDetected,
+    IncompatibleCheckpointRule {
+        checkpoint_origin: CheckpointOrigin,
+        requested_rule: FinalityRule,
+    },
+    ExplicitCheckpointCannotProveFinality,
 }
 
 /// A previously finalized weighted output that a new weight epoch must retain.
@@ -142,10 +160,16 @@ pub fn approved_blocks_for_leader(blocklace: &Blocklace, leader: &BlockIdentity)
         return HashSet::new();
     }
 
+    let ids = blocklace.dom();
+    #[cfg(feature = "trace")]
+    let ids = {
+        let mut ids: Vec<_> = ids.into_iter().collect();
+        ids.sort();
+        ids
+    };
+
     let mut memo = ApprovalMemo::default();
-    blocklace
-        .dom()
-        .into_iter()
+    ids.into_iter()
         .filter_map(|id| blocklace.get(id))
         .filter(|block| approves_with_memo(blocklace, leader, &block.identity, &mut memo))
         .collect()
@@ -242,9 +266,7 @@ impl OrderingCache {
     /// populated at all, and lets tests distinguish "invalidation works" from
     /// "caching was silently disabled".
     pub fn cached_entries(&self) -> usize {
-        self.approved_blocks_by_leader.len()
-            + self.sorted_approved_by_leader.len()
-            + self.previous_final_by_leader.len()
+        self.previous_final_by_leader.len()
             + self.weighted_previous_final_by_leader.len()
             + self.tau_output_by_latest_leader.len()
             + self.weighted_tau_output_by_latest_leader.len()
@@ -258,33 +280,18 @@ impl OrderingCache {
 
 fn sync_cache_generation(blocklace: &Blocklace, cache: &mut OrderingCache) {
     let generation = (blocklace.generation(), blocklace.dom().len());
-    if cache.cache_generation != generation {
+    let same_blocklace = cache
+        .cache_blocklace_identity
+        .as_ref()
+        .is_some_and(|identity| Arc::ptr_eq(identity, blocklace.cache_identity()));
+    if !same_blocklace || cache.cache_generation != generation {
+        cache.cache_blocklace_identity = Some(Arc::clone(blocklace.cache_identity()));
         cache.cache_generation = generation;
-        cache.approved_blocks_by_leader.clear();
-        cache.sorted_approved_by_leader.clear();
         cache.previous_final_by_leader.clear();
         cache.weighted_previous_final_by_leader.clear();
         cache.tau_output_by_latest_leader.clear();
         cache.weighted_tau_output_by_latest_leader.clear();
     }
-}
-
-fn approved_blocks_for_leader_cached(
-    blocklace: &Blocklace,
-    leader: &BlockIdentity,
-    cache: &mut OrderingCache,
-) -> HashSet<Block> {
-    sync_cache_generation(blocklace, cache);
-
-    if let Some(blocks) = cache.approved_blocks_by_leader.get(leader) {
-        return blocks.clone();
-    }
-
-    let blocks = approved_blocks_for_leader(blocklace, leader);
-    cache
-        .approved_blocks_by_leader
-        .insert(leader.clone(), blocks.clone());
-    blocks
 }
 
 fn sorted_approved_fragment(
@@ -294,16 +301,14 @@ fn sorted_approved_fragment(
 ) -> Result<Vec<BlockIdentity>, OrderingError> {
     sync_cache_generation(blocklace, cache);
 
-    if let Some(sorted) = cache.sorted_approved_by_leader.get(leader) {
-        return sorted.clone();
-    }
-
-    let approved = approved_blocks_for_leader_cached(blocklace, leader, cache);
-    let sorted = xsort(&approved);
-    cache
-        .sorted_approved_by_leader
-        .insert(leader.clone(), sorted.clone());
-    sorted
+    // Nothing is retained per leader (#263). Each leader's fragment is
+    // requested once per ordering call, and the cache is cleared whenever the
+    // blocklace changes, so a stored sorted list was never read back. Keeping
+    // one per leader cost O(leaders x blocks) identities (about 570 MiB of the
+    // 590 MiB heap peak at 12,800 blocks) and the approved set it is built from
+    // holds full `Block` clones, so both are dropped as soon as the sort is done.
+    let approved = approved_blocks_for_leader(blocklace, leader);
+    xsort(&approved)
 }
 
 fn previous_final_leader_cached<F>(
@@ -388,6 +393,7 @@ where
 /// checkpoint) is not used as a floor.
 fn checkpoint_floor<F>(
     blocklace: &Blocklace,
+    rule: FinalityRule,
     current_leader: &BlockIdentity,
     wavelength: u64,
     leader_selection: F,
@@ -395,7 +401,7 @@ fn checkpoint_floor<F>(
 where
     F: Fn(u64) -> Option<NodeId>,
 {
-    let checkpoint = blocklace.checkpoint()?;
+    let checkpoint = blocklace.trusted_checkpoint(rule)?;
     if checkpoint == current_leader || !blocklace.precedes(checkpoint, current_leader) {
         return None;
     }
@@ -437,8 +443,13 @@ where
         return None;
     }
 
-    let checkpoint_floor =
-        checkpoint_floor(blocklace, current_leader, wavelength, leader_selection);
+    let checkpoint_floor = checkpoint_floor(
+        blocklace,
+        FinalityRule::Paper,
+        current_leader,
+        wavelength,
+        leader_selection,
+    );
     for wave in (0..current_wave).rev() {
         if let Some((checkpoint, checkpoint_wave)) = &checkpoint_floor
             && wave <= *checkpoint_wave
@@ -485,8 +496,13 @@ where
         return None;
     }
 
-    let checkpoint_floor =
-        checkpoint_floor(blocklace, current_leader, wavelength, leader_selection);
+    let checkpoint_floor = checkpoint_floor(
+        blocklace,
+        FinalityRule::Weighted,
+        current_leader,
+        wavelength,
+        leader_selection,
+    );
     for wave in (0..current_wave).rev() {
         if let Some((checkpoint, checkpoint_wave)) = &checkpoint_floor
             && wave <= *checkpoint_wave
@@ -526,6 +542,19 @@ pub fn tau<F>(
 where
     F: Fn(u64) -> Option<NodeId> + Copy,
 {
+    match blocklace.checkpoint_origin() {
+        Some(CheckpointOrigin::WeightedFinal) => {
+            return Err(OrderingError::IncompatibleCheckpointRule {
+                checkpoint_origin: CheckpointOrigin::WeightedFinal,
+                requested_rule: FinalityRule::Paper,
+            });
+        }
+        Some(CheckpointOrigin::Explicit) => {
+            return Err(OrderingError::ExplicitCheckpointCannotProveFinality);
+        }
+        _ => {}
+    }
+
     let Some(latest_leader) = latest_final_leader(blocklace, wavelength, n, f, leader_selection)
     else {
         return Ok(Vec::new());
@@ -584,9 +613,10 @@ where
 
 /// Cached variant of [`tau`].
 ///
-/// Reuses per-leader approved block sets and sorted fragments across repeated
-/// calls. Cache entries are invalidated automatically when the blocklace size
-/// changes.
+/// Reuses previous-final-leader lookups and full ordered outputs across
+/// repeated calls. Per-leader approved sets and sorted fragments are recomputed
+/// rather than retained, which keeps memory linear in the history. Cache
+/// entries are invalidated automatically when the blocklace changes.
 pub fn tau_with_cache<F>(
     blocklace: &Blocklace,
     wavelength: u64,
@@ -599,6 +629,19 @@ pub fn tau_with_cache<F>(
 where
     F: Fn(u64) -> Option<NodeId> + Copy,
 {
+    match blocklace.checkpoint_origin() {
+        Some(CheckpointOrigin::WeightedFinal) => {
+            return Err(OrderingError::IncompatibleCheckpointRule {
+                checkpoint_origin: CheckpointOrigin::WeightedFinal,
+                requested_rule: FinalityRule::Paper,
+            });
+        }
+        Some(CheckpointOrigin::Explicit) => {
+            return Err(OrderingError::ExplicitCheckpointCannotProveFinality);
+        }
+        _ => {}
+    }
+
     sync_cache_generation(blocklace, cache);
 
     let Some(latest_leader) = latest_final_leader(blocklace, wavelength, n, f, leader_selection)
@@ -654,6 +697,19 @@ pub fn weighted_tau<F>(
 where
     F: Fn(u64) -> Option<NodeId> + Copy,
 {
+    match blocklace.checkpoint_origin() {
+        Some(CheckpointOrigin::PaperFinal) => {
+            return Err(OrderingError::IncompatibleCheckpointRule {
+                checkpoint_origin: CheckpointOrigin::PaperFinal,
+                requested_rule: FinalityRule::Weighted,
+            });
+        }
+        Some(CheckpointOrigin::Explicit) => {
+            return Err(OrderingError::ExplicitCheckpointCannotProveFinality);
+        }
+        _ => {}
+    }
+
     let Some(latest_leader) =
         latest_weighted_final_leader(blocklace, wavelength, bonds, leader_selection)
     else {
@@ -684,6 +740,19 @@ pub fn weighted_tau_at_leader<F>(
 where
     F: Fn(u64) -> Option<NodeId> + Copy,
 {
+    match blocklace.checkpoint_origin() {
+        Some(CheckpointOrigin::PaperFinal) => {
+            return Err(OrderingError::IncompatibleCheckpointRule {
+                checkpoint_origin: CheckpointOrigin::PaperFinal,
+                requested_rule: FinalityRule::Weighted,
+            });
+        }
+        Some(CheckpointOrigin::Explicit) => {
+            return Err(OrderingError::ExplicitCheckpointCannotProveFinality);
+        }
+        _ => {}
+    }
+
     let weights = WeightSnapshot::from_bonds(bonds);
     let config = WeightedTauConfig {
         wavelength,
@@ -870,9 +939,10 @@ where
 
 /// Cached variant of [`weighted_tau`].
 ///
-/// Reuses per-leader approved block sets and sorted fragments across repeated
-/// calls. Cache entries are invalidated automatically when the blocklace size
-/// changes.
+/// Reuses previous-final-leader lookups and full ordered outputs across
+/// repeated calls. Per-leader approved sets and sorted fragments are recomputed
+/// rather than retained, which keeps memory linear in the history. Cache
+/// entries are invalidated automatically when the blocklace changes.
 pub fn weighted_tau_with_cache<F>(
     blocklace: &Blocklace,
     wavelength: u64,
@@ -884,6 +954,19 @@ pub fn weighted_tau_with_cache<F>(
 where
     F: Fn(u64) -> Option<NodeId> + Copy,
 {
+    match blocklace.checkpoint_origin() {
+        Some(CheckpointOrigin::PaperFinal) => {
+            return Err(OrderingError::IncompatibleCheckpointRule {
+                checkpoint_origin: CheckpointOrigin::PaperFinal,
+                requested_rule: FinalityRule::Weighted,
+            });
+        }
+        Some(CheckpointOrigin::Explicit) => {
+            return Err(OrderingError::ExplicitCheckpointCannotProveFinality);
+        }
+        _ => {}
+    }
+
     sync_cache_generation(blocklace, cache);
 
     let Some(latest_leader) =
@@ -930,6 +1013,88 @@ where
     ordered
 }
 
+/// Extend a previously computed weighted-tau prefix when its final leader is
+/// still on the current weighted-final leader chain.
+///
+/// `None` means that the prefix cannot be verified as a prefix of the current
+/// leader chain and the caller must use [`weighted_tau_with_cache`].
+pub fn weighted_tau_suffix_with_cache<F>(
+    blocklace: &Blocklace,
+    context: WeightedTauSuffixContext<'_, F>,
+    previous_anchor: &BlockIdentity,
+    previous_prefix: &[BlockIdentity],
+    cache: &mut OrderingCache,
+) -> Result<Option<(Vec<BlockIdentity>, BlockIdentity)>, OrderingError>
+where
+    F: Fn(u64) -> Option<NodeId> + Copy,
+{
+    sync_cache_generation(blocklace, cache);
+
+    if !previous_prefix
+        .last()
+        .is_some_and(|last| last.same_consensus_identity(previous_anchor))
+    {
+        return Ok(None);
+    }
+
+    let WeightedTauSuffixContext {
+        wavelength,
+        bonds,
+        leader_selection_id,
+        leader_selection,
+    } = context;
+
+    let Some(anchor_round) = depth(blocklace, previous_anchor) else {
+        return Ok(None);
+    };
+    let Some(anchor_wave) = wave_of_round(anchor_round, wavelength) else {
+        return Ok(None);
+    };
+    if weighted_final_leader_for_wave(blocklace, anchor_wave, wavelength, bonds, leader_selection)
+        .is_none_or(|leader| !leader.same_consensus_identity(previous_anchor))
+    {
+        return Ok(None);
+    }
+
+    let Some(latest_leader) =
+        latest_weighted_final_leader(blocklace, wavelength, bonds, leader_selection)
+    else {
+        return Ok(None);
+    };
+
+    let weights = WeightSnapshot::from_bonds(bonds);
+    let config = WeightedTauConfig {
+        wavelength,
+        bonds,
+        weights: &weights,
+        leader_selection_id,
+        leader_selection,
+    };
+    let mut state = TauState {
+        emitted: previous_prefix
+            .iter()
+            .map(BlockIdentity::consensus_identity)
+            .collect(),
+        ordered: previous_prefix
+            .iter()
+            .map(BlockIdentity::consensus_identity)
+            .collect(),
+    };
+
+    if !weighted_tau_suffix_from_leader_cached(
+        blocklace,
+        &latest_leader,
+        &config,
+        cache,
+        previous_anchor,
+        &mut state,
+    )? {
+        return Ok(None);
+    }
+
+    Ok(Some((state.ordered, latest_leader)))
+}
+
 fn tau_from_leader<F>(
     blocklace: &Blocklace,
     leader: &BlockIdentity,
@@ -952,7 +1117,8 @@ where
         config.leader_selection,
     ) {
         tau_from_leader(blocklace, &previous, config, state)?;
-    } else if let Some(checkpoint) = checkpoint_predecessor(blocklace, leader) {
+    } else if let Some(checkpoint) = checkpoint_predecessor(blocklace, FinalityRule::Paper, leader)
+    {
         emit_checkpoint_prefix(blocklace, checkpoint, state);
     }
 
@@ -986,7 +1152,8 @@ where
 
     if let Some(previous) = previous_final_leader_cached(blocklace, leader, config, cache) {
         tau_from_leader_cached(blocklace, &previous, config, cache, state)?;
-    } else if let Some(checkpoint) = checkpoint_predecessor(blocklace, leader) {
+    } else if let Some(checkpoint) = checkpoint_predecessor(blocklace, FinalityRule::Paper, leader)
+    {
         emit_checkpoint_prefix(blocklace, checkpoint, state);
     }
 
@@ -1020,7 +1187,9 @@ where
         config.leader_selection,
     ) {
         weighted_tau_from_leader(blocklace, &previous, config, state)?;
-    } else if let Some(checkpoint) = checkpoint_predecessor(blocklace, leader) {
+    } else if let Some(checkpoint) =
+        checkpoint_predecessor(blocklace, FinalityRule::Weighted, leader)
+    {
         emit_weighted_checkpoint_prefix(blocklace, checkpoint, state);
     }
 
@@ -1055,7 +1224,9 @@ where
     if let Some(previous) = weighted_previous_final_leader_cached(blocklace, leader, config, cache)
     {
         weighted_tau_from_leader_cached(blocklace, &previous, config, cache, state)?;
-    } else if let Some(checkpoint) = checkpoint_predecessor(blocklace, leader) {
+    } else if let Some(checkpoint) =
+        checkpoint_predecessor(blocklace, FinalityRule::Weighted, leader)
+    {
         emit_weighted_checkpoint_prefix(blocklace, checkpoint, state);
     }
 
@@ -1068,12 +1239,60 @@ where
     Ok(())
 }
 
+fn weighted_tau_suffix_from_leader_cached<'a, F>(
+    blocklace: &Blocklace,
+    leader: &BlockIdentity,
+    config: &WeightedTauConfig<'a, F>,
+    cache: &mut OrderingCache,
+    previous_anchor: &BlockIdentity,
+    state: &mut TauState,
+) -> Result<bool, OrderingError>
+where
+    F: Fn(u64) -> Option<NodeId> + Copy,
+{
+    if leader.same_consensus_identity(previous_anchor) {
+        return Ok(true);
+    }
+
+    if emit_weighted_checkpoint_prefix(blocklace, leader, state) {
+        return Ok(false);
+    }
+
+    let reaches_previous_anchor = if let Some(previous) =
+        weighted_previous_final_leader_cached(blocklace, leader, config, cache)
+    {
+        weighted_tau_suffix_from_leader_cached(
+            blocklace,
+            &previous,
+            config,
+            cache,
+            previous_anchor,
+            state,
+        )?
+    } else {
+        false
+    };
+    if !reaches_previous_anchor {
+        return Ok(false);
+    }
+
+    for id in sorted_approved_fragment(blocklace, leader, cache)? {
+        if state.emitted.insert(id.clone()) {
+            state.ordered.push(id);
+        }
+    }
+
+    Ok(true)
+}
+
 fn emit_checkpoint_prefix(
     blocklace: &Blocklace,
     leader: &BlockIdentity,
     state: &mut TauState,
 ) -> bool {
-    if blocklace.checkpoint() != Some(leader) || blocklace.checkpoint_order_prefix().is_empty() {
+    if blocklace.trusted_checkpoint(FinalityRule::Paper) != Some(leader)
+        || blocklace.checkpoint_order_prefix().is_empty()
+    {
         return false;
     }
 
@@ -1092,7 +1311,7 @@ fn emit_weighted_checkpoint_prefix(
     leader: &BlockIdentity,
     state: &mut TauState,
 ) -> bool {
-    if blocklace.checkpoint() != Some(leader)
+    if blocklace.trusted_checkpoint(FinalityRule::Weighted) != Some(leader)
         || blocklace.checkpoint_weighted_order_prefix().is_empty()
     {
         return false;
@@ -1110,9 +1329,10 @@ fn emit_weighted_checkpoint_prefix(
 
 fn checkpoint_predecessor<'a>(
     blocklace: &'a Blocklace,
+    rule: FinalityRule,
     leader: &BlockIdentity,
 ) -> Option<&'a BlockIdentity> {
-    let checkpoint = blocklace.checkpoint()?;
+    let checkpoint = blocklace.trusted_checkpoint(rule)?;
     if checkpoint == leader || !blocklace.precedes(checkpoint, leader) {
         return None;
     }
@@ -1143,6 +1363,55 @@ mod tests {
             .iter()
             .map(|(id, weight)| (node(*id), *weight))
             .collect()
+    }
+
+    #[test]
+    fn cache_invalidates_when_switching_between_same_generation_mirrors() {
+        let mut first = Blocklace::new();
+        first
+            .commit_validated(
+                block(1),
+                crate::types::BlockContent {
+                    payload: vec![1],
+                    predecessors: HashSet::new(),
+                },
+            )
+            .expect("first mirror block should commit");
+
+        let mut second = Blocklace::new();
+        second
+            .commit_validated(
+                block(2),
+                crate::types::BlockContent {
+                    payload: vec![2],
+                    predecessors: HashSet::new(),
+                },
+            )
+            .expect("second mirror block should commit");
+
+        assert_eq!(first.generation(), second.generation());
+        assert_eq!(first.dom().len(), second.dom().len());
+
+        let mut cache = OrderingCache::default();
+        sync_cache_generation(&first, &mut cache);
+        cache.tau_output_by_latest_leader.insert(
+            TauOutputCacheKey {
+                latest_leader: block(1),
+                wavelength: 3,
+                n: 4,
+                f: 1,
+                leader_selection_id: 0,
+            },
+            Ok(vec![block(1)]),
+        );
+
+        sync_cache_generation(&second, &mut cache);
+
+        assert!(
+            cache.tau_output_by_latest_leader.is_empty(),
+            "entries computed against another same-generation mirror must be discarded"
+        );
+        assert_eq!(cache.generation(), second.generation());
     }
 
     /// Two different weight tables forced to share a fingerprint, since a

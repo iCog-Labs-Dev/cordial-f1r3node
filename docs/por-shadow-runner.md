@@ -17,6 +17,21 @@ rounds. With keyed observers and a shared exchange, it derives complete round
 candidates. An explicit flag can commit and activate them in the local Cordial
 observer.
 
+To compare leader policies without changing consensus, pass
+`--leader-comparison-schedule-length S`. For each observed finalized wave, the
+status document then includes `leader_comparison` with the canonical
+round-robin leader, the deterministic threshold-filtered PoR weighted-fair
+leader, the ranked candidate set, and whether the leaders differ. The candidate
+threshold defaults to a strict `1/2` of total active reputation. Override it
+with `--leader-candidate-threshold-numerator N` and
+`--leader-candidate-threshold-denominator D`, where `0 < N < D`. `S` must be
+positive and at most `65,536`; it must also be at least the number of selected
+candidates. This output is observational: the runner still uses Cordial's
+configured selector for finality and ordering.
+When a future weight epoch is prepared, comparison uses the old snapshot for
+observed waves before `effective_wave` and the new snapshot from
+`effective_wave` onward; it never reports a future schedule as active early.
+
 For a validator observer, `--validator-rating-key-file /path/to/validator.key`
 optionally loads its own secp256k1 private key at startup. The file contains
 exactly 64 hexadecimal characters, with optional surrounding whitespace.
@@ -191,11 +206,13 @@ cargo run -j 1 -p cordial-f1r3node-adapter --bin live_por_shadow -- \
 ```
 
 Use a separate persistent data directory for each observed node, outside the
-repository. The runner polls every two seconds by default. It emits a JSON
-status line after each successful poll and atomically writes the same document
-to `<data-dir>/por/shadow-status.json`. The document contains
+repository. The runner polls every two seconds by default. It prints a concise
+startup summary and reports status only when its summary changes. It atomically
+writes the complete status document after every successful poll to
+`<data-dir>/por/shadow-status.json`. The document contains
 `active_por_round`, `weight_commitment`, the exact hex-keyed `weights` map,
-`finalized_anchor`, `observed_finalized_wave`, and `finalized_hashes`.
+`finalized_anchor`, `observed_finalized_wave`, optional `leader_comparison`, and
+`finalized_hashes`.
 `observed_finalized_wave` is null until Cordial exports a final leader; it is
 the wave of that leader, not the active PoR reputation round. The full
 finalized hash sequence is retained so startup can reject a replay that
@@ -300,6 +317,35 @@ the convergence gate. The cluster must be running before this command; the
 harness does not start or reset it.
 
 ### Parallel keyed PoR smoke
+
+For the short CLI demo, start `just por-check` before `just nodes-up` on a
+fresh cluster. The shortcut uses a two-wave checkpoint epoch delay by default;
+set `POR_EPOCH_DELAY_WAVES=N` to override it. The manual commands below use
+12 waves to leave a larger rating-exchange window.
+
+Build the two host-side checkers once, then use two terminals:
+
+```sh
+cargo build --release -j 1 -p cordial-f1r3node-adapter \
+  --bin live_mirror_check --bin live_por_shadow
+```
+
+```sh
+# Terminal A: start observers first; they wait for the validators.
+just por-check
+```
+
+```sh
+# Terminal B: start fresh validators, check tau, then stop the cluster.
+just nodes-up
+just tau-check
+just nodes-down
+```
+
+`tau-check` prints its evidence directory under `/tmp/cordial-tau-evidence.*`.
+`por-check` writes `initial.json` and `observer-restart.json` under the
+`/tmp/por-live.*/evidence` directory it prints. Keep the validators running
+until both checks have finished.
 
 The keyed harness uses a fresh Compose project and preserves an existing
 project's volumes. The override fixes container names and host ports, so stop
@@ -443,10 +489,10 @@ wait; it does not reduce replay memory or work. A live test at roughly 3,200
 heights mirrored around 12,000 blocks per observer, then consumed about 19 GiB
 of resident memory per optimized observer during ordering without publishing
 a status. That run was stopped, so long-history recovery is not yet verified.
-Runner logs now report each completed height batch to distinguish replay from
-the subsequent ordering calculation. Use the isolated fresh-cluster procedure
-for the recovery smoke until the long-history path has bounded memory and a
-durable mirror checkpoint.
+Completed height batches are available at debug level (`RUST_LOG=debug`), to
+distinguish replay from the subsequent ordering calculation. Use the isolated
+fresh-cluster procedure for the recovery smoke until the long-history path has
+bounded memory and a durable mirror checkpoint.
 
 The default harness does not supply validator rating keys, so its observers
 retain the genesis reputation round. A keyed exchange can derive later

@@ -1,0 +1,76 @@
+name: Weekly dev to main promotion
+
+on:
+  schedule:
+    - cron: '0 0 * * 1' # Monday at 00:00 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview without creating or merging a pull request
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: weekly-dev-to-main
+  cancel-in-progress: false
+
+env:
+  GH_PROMPT_DISABLED: '1'
+
+jobs:
+  preview:
+    if: >-
+      inputs.dry_run && github.event.repository.fork == false &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Preview weekly promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/promote_dev.py --repo "$GITHUB_REPOSITORY"
+
+  promote:
+    if: >-
+      github.event.repository.fork == false && !inputs.dry_run &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Create or reuse a verified weekly promotion PR
+        id: promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/promote_dev.py --repo "$GITHUB_REPOSITORY" --apply
+
+      # Preserve ownership even if a conflict or policy check blocked auto-merge.
+      - name: Record the PR created by this run
+        if: always() && steps.promotion.outputs.created_pr != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-promotion-pr-${{ steps.promotion.outputs.created_pr }}
+          path: ${{ runner.temp }}/weekly-promotion.json
+          if-no-files-found: error
+
+      - name: Explain setup or promotion failure
+        if: failure()
+        run: |
+          echo 'Review the failing step and [promotion recovery instructions](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/docs/WEEKLY_PROMOTION.md).' >> "$GITHUB_STEP_SUMMARY"

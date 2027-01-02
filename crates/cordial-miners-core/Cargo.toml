@@ -63,5 +63,13 @@ name = "consensus_scenarios"
 harness = false
 
 [[bench]]
+name = "ratification"
+harness = false
+
+[[bench]]
 name = "deploy_pool"
+harness = false
+
+[[bench]]
+name = "tau_ordering_memory"
 harness = false

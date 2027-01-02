@@ -3,8 +3,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cordial_miners_core::Block;
 use cordial_miners_core::blocklace::Blocklace;
+use cordial_miners_core::consensus::dissemination::select_predecessors_through_depth;
+use cordial_miners_core::consensus::round::{depth, latest_authorized_cordial_round};
 use cordial_miners_core::consensus::{
-    CordialEquivocationEvidence, EvidencePool, select_predecessors, select_predecessors_strict,
+    CordialEquivocationEvidence, EvidencePool, ProposalError as CoreProposalError,
+    select_predecessors, select_predecessors_strict,
 };
 use cordial_miners_core::crypto::{SignatureScheme, block_hash};
 use cordial_miners_core::execution::{
@@ -21,6 +24,7 @@ use crate::tiered_slashing::{ExecutionBatchItem, PreparedExecutionRequest, Tiere
 #[derive(Debug, Clone, PartialEq)]
 pub enum ProposeError {
     NoTips,
+    IncompatibleProposalPath,
     Execution(RuntimeError),
     Sign(String),
     Broadcast(String),
@@ -33,6 +37,9 @@ impl std::fmt::Display for ProposeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoTips => write!(f, "no honest tips available for proposal"),
+            Self::IncompatibleProposalPath => {
+                write!(f, "completed-round proposal path is active")
+            }
             Self::Execution(e) => write!(f, "execution failed: {e:?}"),
             Self::Sign(msg) => write!(f, "signing failed: {msg}"),
             Self::Broadcast(msg) => write!(f, "broadcast failed: {msg}"),
@@ -44,6 +51,58 @@ impl std::fmt::Display for ProposeError {
 }
 
 impl std::error::Error for ProposeError {}
+
+/// Errors specific to the opt-in completed-round proposal path.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CompletedRoundProposeError {
+    NoCompletedRound,
+    AlreadyProposedRound(u64),
+    InvalidRoundConfig,
+    IncompatibleProposalPath,
+    PredecessorSelection(CoreProposalError),
+    Proposal(ProposeError),
+}
+
+impl std::fmt::Display for CompletedRoundProposeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoCompletedRound => write!(f, "no completed round available for proposal"),
+            Self::AlreadyProposedRound(round) => {
+                write!(f, "already proposed a block at depth {round}")
+            }
+            Self::InvalidRoundConfig => write!(f, "invalid completed-round n/f configuration"),
+            Self::IncompatibleProposalPath => write!(f, "whole-view proposal path is active"),
+            Self::PredecessorSelection(error) => {
+                write!(f, "completed-round predecessor selection failed: {error:?}")
+            }
+            Self::Proposal(error) => write!(f, "proposal failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for CompletedRoundProposeError {}
+
+/// Authoritative validator parameters used to identify completed rounds.
+///
+/// Callers must supply these values from consensus configuration. They are not
+/// inferred from the bond map or the floating-point shard threshold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoundCompletionConfig {
+    pub n: usize,
+    pub f: usize,
+}
+
+struct PendingCompletedProposal {
+    depth: u64,
+    block: Block,
+    next_bonds: HashMap<NodeId, u64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProposalPath {
+    WholeView,
+    CompletedRound,
+}
 
 pub trait TipSelector {
     fn select_tips(
@@ -527,6 +586,9 @@ pub struct CordialProposer<TS, EE, BS, BC, ES = NoEvidenceSource, SF = NoopSlash
     deploy_pool_config: DeployPoolConfig,
     include_close_block: bool,
     por_authorizations: Vec<cordial_miners_core::execution::PorEquivocationAuthorization>,
+    last_completed_proposal_depth: Option<u64>,
+    pending_completed_proposal: Option<PendingCompletedProposal>,
+    proposal_path: Option<ProposalPath>,
 }
 
 impl<TS, EE, BS, BC> CordialProposer<TS, EE, BS, BC, NoEvidenceSource, NoopSlashFormatter> {
@@ -552,6 +614,9 @@ impl<TS, EE, BS, BC> CordialProposer<TS, EE, BS, BC, NoEvidenceSource, NoopSlash
             deploy_pool_config,
             include_close_block: true,
             por_authorizations: vec![],
+            last_completed_proposal_depth: None,
+            pending_completed_proposal: None,
+            proposal_path: None,
         }
     }
 }
@@ -575,6 +640,9 @@ impl<TS, EE, BS, BC, ES, SF> CordialProposer<TS, EE, BS, BC, ES, SF> {
             deploy_pool_config: self.deploy_pool_config,
             include_close_block: self.include_close_block,
             por_authorizations: self.por_authorizations,
+            last_completed_proposal_depth: self.last_completed_proposal_depth,
+            pending_completed_proposal: self.pending_completed_proposal,
+            proposal_path: self.proposal_path,
         }
     }
 
@@ -678,7 +746,180 @@ where
         current_time_millis: u64,
     ) -> Result<Block, ProposeError> {
         let predecessors = self.tip_selector.select_tips(blocklace, &self.bonds);
+        self.propose_at_time_with_predecessors(
+            blocklace,
+            deploy_pool,
+            current_time_millis,
+            predecessors,
+        )
+    }
 
+    /// Propose using tips selected from the latest completed-round prefix.
+    ///
+    /// The empty blocklace keeps the existing genesis bootstrap behavior. For
+    /// a nonempty blocklace, the caller must supply authoritative n and f
+    /// through config; this method never falls back to whole-view selection.
+    pub fn propose_at_completed_round(
+        &mut self,
+        blocklace: &Blocklace,
+        deploy_pool: &DeployPool,
+        config: RoundCompletionConfig,
+    ) -> Result<Block, CompletedRoundProposeError> {
+        let current_time_millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|err| {
+                CompletedRoundProposeError::Proposal(ProposeError::Clock(err.to_string()))
+            })?
+            .as_millis()
+            .try_into()
+            .map_err(|_| {
+                CompletedRoundProposeError::Proposal(ProposeError::Clock(
+                    "Unix time does not fit in u64 milliseconds".into(),
+                ))
+            })?;
+
+        self.propose_at_completed_round_at_time(blocklace, deploy_pool, current_time_millis, config)
+    }
+
+    /// Deterministic-time variant of propose_at_completed_round.
+    pub fn propose_at_completed_round_at_time(
+        &mut self,
+        blocklace: &Blocklace,
+        deploy_pool: &DeployPool,
+        current_time_millis: u64,
+        config: RoundCompletionConfig,
+    ) -> Result<Block, CompletedRoundProposeError> {
+        if self.proposal_path == Some(ProposalPath::WholeView) {
+            return Err(CompletedRoundProposeError::IncompatibleProposalPath);
+        }
+        if config.n < 3
+            || config.f > (config.n - 1) / 3
+            || config.n != self.bonds.len()
+            || config.n.checked_add(config.f).is_none()
+        {
+            return Err(CompletedRoundProposeError::InvalidRoundConfig);
+        }
+        if self.pending_completed_proposal.is_some() {
+            return self.publish_pending_completed_proposal();
+        }
+
+        let completed_depth = if blocklace.dom().is_empty() {
+            None
+        } else {
+            Some(
+                latest_authorized_cordial_round(
+                    blocklace,
+                    &self.bonds.keys().cloned().collect(),
+                    config.f,
+                )
+                .ok_or(CompletedRoundProposeError::NoCompletedRound)?,
+            )
+        };
+        let proposal_depth = completed_depth
+            .map(|depth| {
+                depth
+                    .checked_add(1)
+                    .ok_or(CompletedRoundProposeError::InvalidRoundConfig)
+            })
+            .transpose()?
+            .unwrap_or(0);
+
+        if self
+            .last_completed_proposal_depth
+            .is_some_and(|last| last >= proposal_depth)
+            || blocklace.dom().into_iter().any(|id| {
+                id.creator == self.creator
+                    && depth(blocklace, id).is_some_and(|own_depth| own_depth >= proposal_depth)
+            })
+        {
+            return Err(CompletedRoundProposeError::AlreadyProposedRound(
+                proposal_depth,
+            ));
+        }
+
+        let predecessors = match completed_depth {
+            Some(depth) => select_predecessors_through_depth(blocklace, &self.bonds, depth),
+            None => HashSet::new(),
+        };
+
+        if completed_depth.is_some() {
+            // Algorithm 1's correct_block predicate requires direct pointers
+            // from more than (n + f) / 2 distinct miners.
+            let required = config
+                .n
+                .checked_add(config.f)
+                .ok_or(CompletedRoundProposeError::InvalidRoundConfig)?
+                / 2
+                + 1;
+            let observed = predecessors
+                .iter()
+                .map(|predecessor| &predecessor.creator)
+                .collect::<HashSet<_>>()
+                .len();
+            if observed < required {
+                return Err(CompletedRoundProposeError::PredecessorSelection(
+                    CoreProposalError::InsufficientAcknowledgements { observed, required },
+                ));
+            }
+        }
+
+        let (block, next_bonds) = self
+            .build_proposal(blocklace, deploy_pool, current_time_millis, predecessors)
+            .map_err(CompletedRoundProposeError::Proposal)?;
+        self.proposal_path = Some(ProposalPath::CompletedRound);
+        self.pending_completed_proposal = Some(PendingCompletedProposal {
+            depth: proposal_depth,
+            block,
+            next_bonds,
+        });
+        self.publish_pending_completed_proposal()
+    }
+
+    fn publish_pending_completed_proposal(&mut self) -> Result<Block, CompletedRoundProposeError> {
+        let pending = self
+            .pending_completed_proposal
+            .as_ref()
+            .expect("completed-round proposal is pending");
+        self.broadcaster
+            .broadcast(&pending.block)
+            .map_err(|error| {
+                CompletedRoundProposeError::Proposal(ProposeError::Broadcast(error))
+            })?;
+        let pending = self.pending_completed_proposal.take().unwrap();
+        self.bonds = pending.next_bonds;
+        self.por_authorizations.clear();
+        self.last_completed_proposal_depth = Some(pending.depth);
+        Ok(pending.block)
+    }
+
+    fn propose_at_time_with_predecessors(
+        &mut self,
+        blocklace: &Blocklace,
+        deploy_pool: &DeployPool,
+        current_time_millis: u64,
+        predecessors: HashSet<BlockIdentity>,
+    ) -> Result<Block, ProposeError> {
+        if self.proposal_path == Some(ProposalPath::CompletedRound) {
+            return Err(ProposeError::IncompatibleProposalPath);
+        }
+        let (block, next_bonds) =
+            self.build_proposal(blocklace, deploy_pool, current_time_millis, predecessors)?;
+        self.proposal_path = Some(ProposalPath::WholeView);
+        self.broadcaster
+            .broadcast(&block)
+            .map_err(ProposeError::Broadcast)?;
+        self.bonds = next_bonds;
+        self.por_authorizations.clear();
+        Ok(block)
+    }
+
+    fn build_proposal(
+        &mut self,
+        blocklace: &Blocklace,
+        deploy_pool: &DeployPool,
+        current_time_millis: u64,
+        predecessors: HashSet<BlockIdentity>,
+    ) -> Result<(Block, HashMap<NodeId, u64>), ProposeError> {
         let (pre_state_hash, block_number, bonds) = if predecessors.is_empty() {
             if blocklace.dom().is_empty() {
                 (vec![], 0u64, bonds_map_to_vec(&self.bonds))
@@ -776,16 +1017,8 @@ where
 
         let block = Block { identity, content };
 
-        self.broadcaster
-            .broadcast(&block)
-            .map_err(ProposeError::Broadcast)?;
-
-        // Activate the post-state validator set only after the proposal has
-        // completed successfully. Failed execution, signing, or broadcast
-        // must leave the next proposal's consensus view unchanged.
-        self.bonds = next_bonds;
-        self.por_authorizations.clear();
-
-        Ok(block)
+        // Keep the signed block and its resulting bonds together. The caller
+        // activates the bonds only after a successful broadcast.
+        Ok((block, next_bonds))
     }
 }

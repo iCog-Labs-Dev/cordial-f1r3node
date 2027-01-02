@@ -35,6 +35,48 @@ pub fn leader(wave: u64) -> Option<NodeId> {
     Some(node(wave as usize % 4))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Distribution {
+    Uniform,
+    Skewed,
+    LongTail,
+    Boundary,
+}
+
+pub fn weights(distribution: Distribution, validators: usize) -> HashMap<NodeId, u64> {
+    match distribution {
+        Distribution::Uniform => bonds(validators),
+        Distribution::Skewed => (0..validators)
+            .map(|index| (node(index), if index == 0 { 1_000 } else { 100 }))
+            .collect(),
+        Distribution::LongTail => (0..validators)
+            .map(|index| (node(index), (1_000 / (index as u64 + 1)).max(1)))
+            .collect(),
+        Distribution::Boundary => {
+            assert!(
+                validators >= 3,
+                "boundary weights require at least three validators"
+            );
+            let last = validators - 1;
+            (0..validators)
+                .map(|index| {
+                    let weight = if index == last {
+                        100 * (validators as u64 - 1)
+                    } else {
+                        200
+                    };
+                    (node(index), weight)
+                })
+                .collect()
+        }
+    }
+}
+
+pub fn rotating_leader(validators: usize) -> impl Fn(u64) -> Option<NodeId> + Copy {
+    assert!(validators > 0, "rotating leader requires a validator");
+    move |wave| Some(node(wave as usize % validators))
+}
+
 /// Explicitly excludes cryptography in graph-only workloads.
 pub struct FixtureVerifier;
 impl CryptoVerifier for FixtureVerifier {
@@ -109,6 +151,110 @@ pub fn rounds(validators: usize, count: usize) -> Vec<Vec<Block>> {
     }
     layers
 }
+
+pub fn rounds_missing_leader(
+    validators: usize,
+    count: usize,
+) -> (Vec<Vec<Block>>, Vec<BlockIdentity>) {
+    assert!(
+        validators >= 2,
+        "missing-leader fixture needs a non-leader validator"
+    );
+    let mut layers: Vec<Vec<Block>> = Vec::with_capacity(count);
+    for round in 0..count {
+        let predecessors: HashSet<BlockIdentity> = layers
+            .last()
+            .map(|layer| layer.iter().map(|b| b.identity.clone()).collect())
+            .unwrap_or_default();
+        layers.push(
+            (1..validators)
+                .map(|index| {
+                    block(
+                        node(index),
+                        (round * validators + index) as u64,
+                        predecessors.clone(),
+                        256,
+                    )
+                })
+                .collect(),
+        );
+    }
+    (layers, Vec::new())
+}
+
+pub fn rounds_insufficient_support(
+    validators: usize,
+    supporters: usize,
+    count: usize,
+) -> (Vec<Vec<Block>>, Vec<BlockIdentity>) {
+    assert!(validators >= 2, "scenario needs at least two validators");
+    assert!(
+        supporters <= validators,
+        "supporters cannot exceed the validator set"
+    );
+    let mut layers: Vec<Vec<Block>> = Vec::with_capacity(count);
+    for round in 0..count {
+        let predecessors: HashSet<BlockIdentity> = layers
+            .last()
+            .map(|layer| layer.iter().map(|b| b.identity.clone()).collect())
+            .unwrap_or_default();
+        layers.push(
+            (0..supporters)
+                .map(|index| {
+                    block(
+                        node(index),
+                        (round * validators + index) as u64,
+                        predecessors.clone(),
+                        256,
+                    )
+                })
+                .collect(),
+        );
+    }
+    let leader_blocks = layers
+        .first()
+        .and_then(|layer| layer.iter().find(|block| block.identity.creator == node(0)))
+        .map(|block| vec![block.identity.clone()])
+        .unwrap_or_default();
+    (layers, leader_blocks)
+}
+
+pub fn rounds_equivocating_leader(
+    validators: usize,
+    count: usize,
+) -> (Vec<Vec<Block>>, Vec<BlockIdentity>) {
+    assert!(validators >= 1, "equivocation needs a validator");
+    let mut layers: Vec<Vec<Block>> = Vec::with_capacity(count);
+    let mut leader_blocks = Vec::new();
+    for round in 0..count {
+        let predecessors: HashSet<BlockIdentity> = layers
+            .last()
+            .map(|layer| layer.iter().map(|b| b.identity.clone()).collect())
+            .unwrap_or_default();
+        let mut layer: Vec<Block> = (0..validators)
+            .map(|index| {
+                block(
+                    node(index),
+                    (round * validators + index) as u64,
+                    predecessors.clone(),
+                    256,
+                )
+            })
+            .collect();
+        if round == 0 {
+            let fork = block(node(0), u64::MAX, HashSet::new(), 256);
+            leader_blocks = layer
+                .iter()
+                .filter(|block| block.identity.creator == node(0))
+                .map(|block| block.identity.clone())
+                .chain(std::iter::once(fork.identity.clone()))
+                .collect();
+            layer.push(fork);
+        }
+        layers.push(layer);
+    }
+    (layers, leader_blocks)
+}
 /// Four bonded validators, with a single rotating leader at every wave boundary.
 /// Both following rounds contain all four validators. All paths from a later
 /// wave to earlier history pass through its leader, allowing checkpoint GC to
@@ -156,9 +302,32 @@ pub fn insert_all(blocks: &[Block]) -> Blocklace {
 pub fn flatten(layers: &[Vec<Block>]) -> Vec<Block> {
     layers.iter().flatten().cloned().collect()
 }
+
+pub fn witness_blocks(dag: &Blocklace, from_round: u64, to_round: u64) -> HashSet<Block> {
+    (from_round..=to_round)
+        .flat_map(|round| crate::consensus::blocks_at_depth(dag, round))
+        .collect()
+}
+
+pub fn history_len(count: usize, validators: usize) -> usize {
+    assert!(validators > 0, "history length requires a validator");
+    count.div_ceil(validators) * validators
+}
+
 pub fn signed_dag(count: usize) -> (Blocklace, HashMap<NodeId, u64>, Block) {
-    assert_eq!(count % 4, 0, "signed DAG uses complete rounds");
-    let keys: Vec<_> = (1u8..=4)
+    signed_dag_with(4, count)
+}
+
+pub fn signed_dag_with(
+    validators: usize,
+    count: usize,
+) -> (Blocklace, HashMap<NodeId, u64>, Block) {
+    assert!(
+        (1..=255).contains(&validators),
+        "signed DAG supports one to 255 validators"
+    );
+    assert_eq!(count % validators, 0, "signed DAG uses complete rounds");
+    let keys: Vec<_> = (1..=validators as u8)
         .map(|byte| SigningKey::from_slice(&[byte; 32]).expect("fixture key"))
         .collect();
     let weights = keys
@@ -177,10 +346,14 @@ pub fn signed_dag(count: usize) -> (Blocklace, HashMap<NodeId, u64>, Block) {
         .collect();
     let mut dag = Blocklace::new();
     let mut predecessors = HashSet::new();
-    for round in 0..count / 4 {
+    for round in 0..count / validators {
         let mut next = HashSet::new();
         for (index, key) in keys.iter().enumerate() {
-            let value = signed_block(key, (round * 4 + index) as u64, predecessors.clone());
+            let value = signed_block(
+                key,
+                (round * validators + index) as u64,
+                predecessors.clone(),
+            );
             next.insert(value.identity.clone());
             dag.insert(value, &crate::crypto::Secp256k1Scheme)
                 .expect("real fixture verification");

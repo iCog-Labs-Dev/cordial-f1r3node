@@ -1,11 +1,15 @@
 """Checks for the four-runner PoR smoke harness without a live cluster."""
 
 import importlib.util
+import io
+import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from unittest.mock import Mock, patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "verify-four-node-por-shadow.py"
@@ -26,6 +30,20 @@ def status(hashes=("genesis", "a", "b"), commitment="commitment", round_number=0
 
 
 class FourNodeShadowChecks(unittest.TestCase):
+    def test_stay_live_reports_agreement_and_stops_on_ctrl_c(self):
+        statuses = {node: status(round_number=1) for node in VERIFY.NODES}
+        output = io.StringIO()
+        with patch.object(VERIFY, "read_status", side_effect=statuses.values()), \
+             patch.object(VERIFY.time, "sleep", side_effect=KeyboardInterrupt), \
+             redirect_stdout(output):
+            VERIFY.stay_live(Path("/tmp/por-test"),
+                             {node: Mock(poll=Mock(return_value=None)) for node in VERIFY.NODES},
+                             2, 1, 0)
+        self.assertIn("LIVE: four observers remain running", output.getvalue())
+        self.assertIn("PoR live: 4/4 statuses", output.getvalue())
+        self.assertIn("agreed on 3 finalized hashes", output.getvalue())
+        self.assertIn("Stopping live PoR observers", output.getvalue())
+
     def test_accepts_common_prefix_with_one_lagging_node(self):
         statuses = {node: status() for node in VERIFY.NODES}
         statuses[VERIFY.NODES[3]] = status(("genesis", "a"))
@@ -94,6 +112,13 @@ while True:
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.count("PASS:"), 3)
+            evidence = next((root / "data" / "evidence").iterdir())
+            self.assertEqual(
+                set(path.name for path in evidence.iterdir()),
+                {"initial.json", "observer-restart.json", "validator-restart.json"},
+            )
+            initial = json.loads((evidence / "initial.json").read_text())
+            self.assertEqual(set(initial["statuses"]), set(VERIFY.NODES))
 
             keys = root / "keys"
             keys.mkdir()

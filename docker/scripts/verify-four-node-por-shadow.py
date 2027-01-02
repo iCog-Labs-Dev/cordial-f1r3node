@@ -31,6 +31,20 @@ def read_status(path, newer_than):
     return status
 
 
+def format_progress(statuses):
+    ready = [status for status in statuses.values() if status is not None]
+    if not ready:
+        return "0/4 statuses"
+    return (
+        f"{len(ready)}/4 statuses, "
+        f"height={min(status['source_height'] for status in ready)}, "
+        f"finalized={min(len(status['finalized_hashes']) for status in ready)}, "
+        f"wave={min(status.get('observed_finalized_wave') or 0 for status in ready)}, "
+        f"active_round={min(status['active_por_round'] for status in ready)}, "
+        f"candidate_round={min((status.get('candidate') or {}).get('por_round', 0) for status in ready)}"
+    )
+
+
 def compare_statuses(statuses, min_finalized, min_por_round=0, min_candidate_round=0):
     baseline = statuses[NODES[0]]
     minimum = min(len(statuses[node]["finalized_hashes"]) for node in NODES)
@@ -88,6 +102,7 @@ def wait_for_statuses(root, markers, runners, timeout, min_finalized, min_por_ro
                       min_candidate_round):
     deadline = time.monotonic() + timeout
     last_error = "waiting for status files"
+    last_report = 0
     while time.monotonic() < deadline:
         for node, process in runners.items():
             if process.poll() is not None:
@@ -100,8 +115,34 @@ def wait_for_statuses(root, markers, runners, timeout, min_finalized, min_por_ro
                 return statuses, count
             except (KeyError, TypeError, ValueError) as error:
                 last_error = str(error)
+        now = time.monotonic()
+        if now - last_report >= 15:
+            print(f"PoR progress: {format_progress(statuses)}; waiting: {last_error}", flush=True)
+            last_report = now
         time.sleep(2)
     raise TimeoutError(f"four PoR shadows did not converge in {timeout}s: {last_error}")
+
+
+def stay_live(root, runners, min_finalized, min_por_round, min_candidate_round):
+    print("LIVE: four observers remain running; press Ctrl+C to stop them", flush=True)
+    try:
+        while True:
+            for node, process in runners.items():
+                if process.poll() is not None:
+                    raise RuntimeError(f"{node} shadow exited with code {process.returncode}; see {root / node / 'runner.log'}")
+            statuses = {node: read_status(status_path(root, node), -1) for node in NODES}
+            state = "waiting for four reports"
+            if all(status is not None for status in statuses.values()):
+                try:
+                    count = compare_statuses(statuses, min_finalized,
+                                             min_por_round, min_candidate_round)
+                    state = f"agreed on {count} finalized hashes"
+                except (KeyError, TypeError, ValueError) as error:
+                    state = f"catching up: {error}"
+            print(f"PoR live: {format_progress(statuses)}; {state}", flush=True)
+            time.sleep(15)
+    except KeyboardInterrupt:
+        print("Stopping live PoR observers", flush=True)
 
 
 def stop_runner(process):
@@ -112,6 +153,14 @@ def stop_runner(process):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
+
+
+def write_evidence(directory, label, statuses):
+    destination = directory / f"{label}.json"
+    destination.write_text(json.dumps({
+        "captured_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "statuses": statuses,
+    }, indent=2, sort_keys=True) + "\n")
 
 
 def main():
@@ -135,6 +184,8 @@ def main():
     parser.add_argument("--compose-override", type=Path)
     parser.add_argument("--compose-project")
     parser.add_argument("--skip-node-restart", action="store_true", help="only check runner recovery")
+    parser.add_argument("--stay-live", action="store_true",
+                        help="keep verified observers running until Ctrl+C")
     args = parser.parse_args()
     if (args.timeout_seconds <= 0 or args.min_finalized_blocks <= 0 or
             args.min_por_round < 0 or args.min_candidate_round < 0):
@@ -162,6 +213,8 @@ def main():
     if root == REPO or REPO in root.parents:
         parser.error("--data-root must be outside the repository")
     root.mkdir(parents=True, exist_ok=True)
+    evidence_dir = root / "evidence" / f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{os.getpid()}"
+    evidence_dir.mkdir(parents=True)
     keys_dir = args.rating_keys_dir.resolve() if args.rating_keys_dir else None
     exchange_dir = (args.rating_exchange_dir.resolve() if args.rating_exchange_dir
                     else root / "rating-exchange")
@@ -174,6 +227,13 @@ def main():
 
     runners = {}
     logs = []
+
+    print(
+        f"PoR gate: four observers, finalized >= {args.min_finalized_blocks}, "
+        f"active round >= {args.min_por_round}, candidate round >= {args.min_candidate_round}, "
+        f"epoch delay = {args.checkpoint_epoch_delay_waves or 'none'} waves",
+        flush=True,
+    )
 
     def launch(node, port, index):
         directory = root / node
@@ -204,6 +264,7 @@ def main():
         statuses, count = wait_for_statuses(root, markers, runners, args.timeout_seconds,
                                             args.min_finalized_blocks, args.min_por_round,
                                             args.min_candidate_round)
+        write_evidence(evidence_dir, "initial", statuses)
         print(f"PASS: four shadows agree on round {statuses[NODES[0]]['active_por_round']}, "
               f"checkpoint {statuses[NODES[0]].get('active_por_checkpoint')}, "
               f"weight commitment {statuses[NODES[0]]['weight_commitment']}, "
@@ -220,6 +281,7 @@ def main():
 
         node = NODES[0]
         before = statuses[node]
+        print(f"PoR gate: restarting {node} and checking durable recovery", flush=True)
         stop_runner(runners[node])
         markers = {name: 0 for name in NODES}
         markers[node] = status_path(root, node).stat().st_mtime_ns
@@ -228,10 +290,12 @@ def main():
                                             args.min_finalized_blocks, args.min_por_round,
                                             args.min_candidate_round)
         check_recovery(before, statuses[node])
+        write_evidence(evidence_dir, "observer-restart", statuses)
         print(f"PASS: {node} shadow recovered its PoR projection and {count}-hash prefix")
 
         if not args.skip_node_restart:
             before = statuses[node]
+            print(f"PoR gate: restarting Docker node {node} and checking new finality", flush=True)
             command = ["docker", "compose"]
             env_file = REPO / "docker/.env"
             if env_file.is_file():
@@ -249,7 +313,11 @@ def main():
                                                 args.min_finalized_blocks, args.min_por_round,
                                                 args.min_candidate_round)
             check_recovery(before, statuses[node])
+            write_evidence(evidence_dir, "validator-restart", statuses)
             print(f"PASS: {node} node restarted; four shadows still agree on {count} finalized hashes")
+        if args.stay_live:
+            stay_live(root, runners, args.min_finalized_blocks,
+                      args.min_por_round, args.min_candidate_round)
     finally:
         for process in runners.values():
             stop_runner(process)

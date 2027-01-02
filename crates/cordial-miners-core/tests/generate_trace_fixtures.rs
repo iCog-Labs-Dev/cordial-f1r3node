@@ -1,4 +1,4 @@
-//! Trace fixture generator for Issue 188.
+//! Canonical consensus trace fixture generator.
 //!
 //! Runs three canonical scenarios and writes their JSON traces to the
 //! `lean/traces/` directory:
@@ -117,7 +117,12 @@ struct ReplayConfig {
     leaders: Vec<LeaderEntry>,
 }
 
-fn prepare_fixture(name: &str, bonds: &HashMap<NodeId, u64>, wavelength: u64) -> PathBuf {
+fn prepare_fixture_with_leaders(
+    name: &str,
+    bonds: &HashMap<NodeId, u64>,
+    wavelength: u64,
+    leader_fn: fn(u64) -> Option<NodeId>,
+) -> PathBuf {
     let path = fixture_path(name);
     std::fs::write(&path, "").expect("failed to truncate trace fixture");
     let mut validators: Vec<_> = bonds
@@ -130,7 +135,7 @@ fn prepare_fixture(name: &str, bonds: &HashMap<NodeId, u64>, wavelength: u64) ->
     validators.sort_by(|left, right| left.node_id.cmp(&right.node_id));
     let leaders = (0..8)
         .filter_map(|wave| {
-            leader(wave).map(|node| LeaderEntry {
+            leader_fn(wave).map(|node| LeaderEntry {
                 wave,
                 node_id: cordial_miners_core::trace::hex(&node.0),
             })
@@ -149,6 +154,10 @@ fn prepare_fixture(name: &str, bonds: &HashMap<NodeId, u64>, wavelength: u64) ->
     path
 }
 
+fn prepare_fixture(name: &str, bonds: &HashMap<NodeId, u64>, wavelength: u64) -> PathBuf {
+    prepare_fixture_with_leaders(name, bonds, wavelength, leader)
+}
+
 fn read_trace_events(name: &str) -> Vec<TraceEvent> {
     std::fs::read_to_string(fixture_path(name))
         .expect("read generated trace")
@@ -164,6 +173,17 @@ fn read_trace_events(name: &str) -> Vec<TraceEvent> {
 /// Leader selection: node (wave % 7) + 1 for a 7-node committee.
 fn leader(wave: u64) -> Option<NodeId> {
     Some(node(((wave % 7) + 1) as u8))
+}
+
+/// Leader selection: node (wave % 4) + 1 for a 4-node committee.
+fn leader_4(wave: u64) -> Option<NodeId> {
+    Some(node(((wave % 4) + 1) as u8))
+}
+
+/// Leader selection for `visible_equivocation`: no leader for wave 0,
+/// otherwise node (wave % 4) + 1.
+fn leader_4_no_wave0(wave: u64) -> Option<NodeId> {
+    if wave == 0 { None } else { leader_4(wave) }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -456,7 +476,168 @@ fn generate_low_stake_fixture() {
     );
 }
 
-/// Convenience test that generates all three fixtures in one run.
+fn insert_full_honest_round(
+    blocklace: &mut Blocklace,
+    round: u8,
+    parents: &HashSet<BlockIdentity>,
+) -> HashSet<BlockIdentity> {
+    let mut round_ids = HashSet::new();
+    for creator in 1u8..=3u8 {
+        let blk = make_block(creator, round * 10 + creator, parents.clone());
+        round_ids.insert(blk.identity.clone());
+        insert(blocklace, &blk);
+    }
+    round_ids
+}
+
+fn generate_delayed_equivocation_fixture() {
+    let bonds: HashMap<NodeId, u64> = (1u8..=4).map(|i| (node(i), 100u64)).collect();
+    let path = prepare_fixture_with_leaders("delayed_equivocation.json", &bonds, 3, leader_4);
+    // SAFETY: single-threaded test context.
+    unsafe {
+        std::env::set_var("CORDIAL_TRACE_FILE", path.to_str().unwrap());
+    }
+
+    let mut blocklace = Blocklace::new();
+    let block_a = make_block(4, 4, HashSet::new());
+    let block_b = make_block(4, 5, HashSet::new());
+
+    // Round 0: blocks by 01, 02, 03, plus A. B does not exist yet.
+    let mut prev_ids = insert_full_honest_round(&mut blocklace, 0, &HashSet::new());
+    insert(&mut blocklace, &block_a);
+    prev_ids.insert(block_a.identity.clone());
+
+    // Full rounds 1 to 5.
+    for round in 1u8..=5u8 {
+        prev_ids = insert_full_honest_round(&mut blocklace, round, &prev_ids);
+    }
+
+    let run1 = weighted_tau(&blocklace, 3, &bonds, leader_4).unwrap_or_default();
+
+    // Insert B, then round 6 sees all round-5 blocks plus B, followed by full rounds 7 and 8.
+    insert(&mut blocklace, &block_b);
+    prev_ids.insert(block_b.identity.clone());
+    for round in 6u8..=8u8 {
+        prev_ids = insert_full_honest_round(&mut blocklace, round, &prev_ids);
+    }
+
+    let equivocations = all_equivocations_for_observer(&blocklace, &node(1));
+    let run2 = weighted_tau(&blocklace, 3, &bonds, leader_4).unwrap_or_default();
+
+    println!("[delayed_equivocation] trace written to {}", path.display());
+    println!(
+        "[delayed_equivocation] run1 len={}, run2 len={}, equivocations={}",
+        run1.len(),
+        run2.len(),
+        equivocations.len()
+    );
+
+    let events = read_trace_events("delayed_equivocation.json");
+    let run_events: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            TraceEvent::RunTauOrder(ev) => Some(ev),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(run_events.len(), 2, "Expected 2 RunTauOrder events");
+    let expected_r3_leader =
+        cordial_miners_core::trace::hex(&make_block(2, 32, HashSet::new()).identity.content_hash);
+    let expected_r6_leader =
+        cordial_miners_core::trace::hex(&make_block(3, 63, HashSet::new()).identity.content_hash);
+    assert_eq!(
+        run_events[0].latest_leader_hash, expected_r3_leader,
+        "Run 1 latest leader should be 02 at round 3"
+    );
+    assert_eq!(
+        run_events[1].latest_leader_hash, expected_r6_leader,
+        "Run 2 latest leader should be 03 at round 6"
+    );
+
+    assert_eq!(run1.len(), 11, "Run 1 output length should be 11");
+    assert!(run1.contains(&block_a.identity), "Run 1 should contain A");
+    assert!(
+        !run1.contains(&block_b.identity),
+        "Run 1 should not contain B"
+    );
+
+    assert_eq!(run2.len(), 20, "Run 2 output length should be 20");
+    assert!(run2.contains(&block_a.identity), "Run 2 should contain A");
+    assert!(
+        !run2.contains(&block_b.identity),
+        "Run 2 should not contain B"
+    );
+
+    assert_eq!(
+        &run2[..run1.len()],
+        run1.as_slice(),
+        "Run 2 must preserve Run 1 as an exact prefix"
+    );
+}
+
+fn generate_visible_equivocation_fixture() {
+    let bonds: HashMap<NodeId, u64> = (1u8..=4).map(|i| (node(i), 100u64)).collect();
+    let path =
+        prepare_fixture_with_leaders("visible_equivocation.json", &bonds, 3, leader_4_no_wave0);
+    // SAFETY: single-threaded test context.
+    unsafe {
+        std::env::set_var("CORDIAL_TRACE_FILE", path.to_str().unwrap());
+    }
+
+    let mut blocklace = Blocklace::new();
+    let block_a = make_block(4, 4, HashSet::new());
+    let block_b = make_block(4, 5, HashSet::new());
+
+    // Round 0: blocks by 01, 02, 03, plus A and B.
+    let mut prev_ids = insert_full_honest_round(&mut blocklace, 0, &HashSet::new());
+    insert(&mut blocklace, &block_a);
+    insert(&mut blocklace, &block_b);
+    prev_ids.insert(block_a.identity.clone());
+    prev_ids.insert(block_b.identity.clone());
+
+    // Full rounds 1 to 5 (round 1 sees both A and B).
+    for round in 1u8..=5u8 {
+        prev_ids = insert_full_honest_round(&mut blocklace, round, &prev_ids);
+    }
+
+    let equivocations = all_equivocations_for_observer(&blocklace, &node(1));
+    let output = weighted_tau(&blocklace, 3, &bonds, leader_4_no_wave0).unwrap_or_default();
+
+    println!("[visible_equivocation] trace written to {}", path.display());
+    println!(
+        "[visible_equivocation] output len={}, equivocations={}",
+        output.len(),
+        equivocations.len()
+    );
+
+    let events = read_trace_events("visible_equivocation.json");
+    let run_events: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            TraceEvent::RunTauOrder(ev) => Some(ev),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(run_events.len(), 1, "Expected 1 RunTauOrder event");
+    let expected_r3_leader =
+        cordial_miners_core::trace::hex(&make_block(2, 32, HashSet::new()).identity.content_hash);
+    assert_eq!(
+        run_events[0].latest_leader_hash, expected_r3_leader,
+        "Latest leader should be 02 at round 3"
+    );
+
+    assert_eq!(output.len(), 10, "Output length should be 10");
+    assert!(
+        !output.contains(&block_a.identity),
+        "Output should not contain A"
+    );
+    assert!(
+        !output.contains(&block_b.identity),
+        "Output should not contain B"
+    );
+}
+
+/// Convenience test that generates all five fixtures in one run.
 #[test]
 fn generate_all_fixtures() {
     // SAFETY: this target's canonical generator runs on one test thread.
@@ -466,6 +647,8 @@ fn generate_all_fixtures() {
     generate_normal_fixture();
     generate_equivocation_fixture();
     generate_low_stake_fixture();
+    generate_delayed_equivocation_fixture();
+    generate_visible_equivocation_fixture();
 
     // These are the safety-relevant events produced by the actual consensus
     // calls above. The remaining transport/scheduler/lifecycle boundaries are
@@ -522,6 +705,10 @@ fn generate_all_fixtures() {
         "equivocation.weights.json",
         "low_stake.json",
         "low_stake.weights.json",
+        "delayed_equivocation.json",
+        "delayed_equivocation.weights.json",
+        "visible_equivocation.json",
+        "visible_equivocation.weights.json",
     ];
     let first: Vec<_> = names
         .iter()
@@ -534,6 +721,8 @@ fn generate_all_fixtures() {
     generate_normal_fixture();
     generate_equivocation_fixture();
     generate_low_stake_fixture();
+    generate_delayed_equivocation_fixture();
+    generate_visible_equivocation_fixture();
     for (name, expected) in names.iter().zip(first) {
         let actual = std::fs::read(fixture_path(name)).expect("read second fixture generation");
         assert_eq!(actual, expected, "fixture {name} is not deterministic");
@@ -547,7 +736,7 @@ fn generate_all_fixtures() {
 /// Generate a larger deterministic trace for replay performance measurement.
 /// This is intentionally separate from the three canonical conformance
 /// fixtures so benchmark growth does not change their expected outputs.
-#[ignore = "run explicitly through scripts/issue188_benchmark.sh"]
+#[ignore = "run explicitly through scripts/trace_replay_benchmark.sh"]
 #[test]
 fn generate_benchmark_15_fixture() {
     unsafe {
