@@ -5,7 +5,14 @@ client-observed deploy completion under a specified offered load. Neither replac
 correctness, safety, or conformance testing. Prometheus/Grafana monitoring remains
 outside this change.
 
-## Manual GitHub Actions measurements
+## GitHub Actions measurements
+
+Pull requests targeting `dev` or `main` run all four routine statistical
+benchmark suites against GitHub's tested merge commit. The run is repeated
+when a pull request is updated, and its artifacts contain the candidate
+measurements and provenance. This automatic run does not compare a baseline;
+use the manual two-commit workflow below for a same-runner comparison. Runs
+measure component latency, not live multi-node finality.
 
 Go to **Actions → Benchmarks → Run workflow** and select **main** under
 **Use workflow from**. [GitHub requires write access and a workflow on the
